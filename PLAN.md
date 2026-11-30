@@ -381,7 +381,7 @@ Don't start the next phase until I approve.
 - [x] bubblehouse-dk: audit, mail outbox through jobs. *Decided 2026-11-23: neither moves; bubblehouse-dk keeps both. It uses groundwork's rate limiting instead (see the log).*
 - [x] For each app, record the lines removed and any API pain it exposed, and fix that pain in groundwork, not in the app. *Recorded below; fixed in 0.2.0 (released 2026-11-23). Hookline's web API got rate limiting too.*
 - [ ] Move to Drizzle 1.0 once it's released, as groundwork 2.0 (decided 2026-11-24, changed 2026-11-27, section 9; prepared in draft PR #1): peer `^1.0.0`, tables typed for 1.0, `tests/migrations` converted with `drizzle-kit up`, the test harness's database type, the docs (the quickstart's `drizzle()` call, `drizzle-kit up` in the migration notes), the smoke test's driver types, and the five apps.
-- **1.0 when:** at least 2 apps run it in production, there are no open correctness bugs, and the public API is documented and stable. *From 2026-11-24 also after the move to Drizzle 1.0; since 2026-11-27, on Drizzle 0.45 (section 9).*
+- **1.0 when:** at least 2 apps run it in production, there are no open correctness bugs, and the public API is documented and stable. *From 2026-11-24 also after the move to Drizzle 1.0; since 2026-11-27, on Drizzle 0.45 (section 9).* *Released 2026-11-27 (see the log).*
 
 ## 8. Reference code (sibling folders)
 
@@ -815,6 +815,7 @@ Add one line per decision: `YYYY-MM-DD: decision, and why`.
   Both now follow one rule: free text is cleaned, identifiers (ids, types, scopes, owner ids, request ids, IPs, `dedupeKey`) are refused with `invalid_argument` in writes and in filters, through `storableId()`.
   4. `jobsRoute(gw)` without options threw a raw `TypeError`; it's `invalid_config` again.
   Noted, not changed: a schema whose `validate` throws now fails the job for good, so docs/jobs.md says to keep it pure.
+- 2026-11-27: **Published 1.0.0** through trusted publishing, with provenance (`gitHead` `278cf90`, SLSA v1). `feat/1.0` was fast-forwarded into `main`, versioned with `changeset version` (one major and four patch changesets), and pushed with the annotated `v1.0.0` tag. On the release commit, all of these passed: Biome, tsc, 399 unit tests, 265 integration tests with each driver, with `postgres.pascal` and with parallel workers, drift, the API reference, the smoke test, and the example and README quickstart end to end. CI on `main` passed all 9 jobs, the Drizzle 1.0 release candidate included. The owner approved the `npm` environment. A fresh install from npm loads all 9 subpaths, and `npm audit signatures` verifies the attestation. vante.app and VaultDrop are still on 0.4.0.
 
 ## 11. Alternatives check (2026-11-19)
 
