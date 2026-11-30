@@ -9,7 +9,8 @@
 //    `bun test --parallel` (several worker processes) is safe.
 //
 // TEST_DATABASE_URL points at the maintenance database (default: the docker compose one).
-// GW_TEST_DRIVER picks the driver the tests use: postgres-js (default) or node-postgres.
+// GW_TEST_DRIVER picks the driver the tests use: postgres-js (default), node-postgres or bun-sql
+// (Bun's built-in client, through drizzle-orm/bun-sql).
 // GW_TEST_TRANSFORM gives the postgres-js client one of its built-in column transforms (camel,
 // pascal or kebab), as an app's own client might have.
 
@@ -17,7 +18,9 @@ import { afterAll, beforeAll } from "bun:test";
 import { createHash, randomBytes } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
+import { SQL as BunSQL } from "bun";
 import type { SQL } from "drizzle-orm";
+import { drizzle as drizzleBunSql } from "drizzle-orm/bun-sql";
 import { drizzle as drizzleNodePg } from "drizzle-orm/node-postgres";
 import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 import { drizzle as drizzlePostgresJs } from "drizzle-orm/postgres-js";
@@ -29,7 +32,7 @@ import { rowsOf } from "../../src/internal/db.ts";
 export const DEFAULT_TEST_DATABASE_URL =
   "postgres://groundwork:groundwork@127.0.0.1:54330/groundwork";
 
-export type TestDriver = "postgres-js" | "node-postgres";
+export type TestDriver = "postgres-js" | "node-postgres" | "bun-sql";
 
 /** Any Drizzle Postgres database, whichever driver created it. This is what groundwork accepts. */
 export type AnyPgDatabase = PgDatabase<PgQueryResultHKT, Record<string, unknown>>;
@@ -64,8 +67,8 @@ const SAFE_IDENTIFIER = /^[a-z0-9_]+$/;
 
 export function testDriver(): TestDriver {
   const value = process.env.GW_TEST_DRIVER ?? "postgres-js";
-  if (value !== "postgres-js" && value !== "node-postgres") {
-    throw new Error(`GW_TEST_DRIVER must be postgres-js or node-postgres, not ${value}`);
+  if (value !== "postgres-js" && value !== "node-postgres" && value !== "bun-sql") {
+    throw new Error(`GW_TEST_DRIVER must be postgres-js, node-postgres or bun-sql, not ${value}`);
   }
   return value;
 }
@@ -199,6 +202,14 @@ export function openConnection(url: string, driver: TestDriver, max: number): Te
       db: drizzlePostgresJs({ client }),
       driver,
       close: () => client.end({ timeout: 5 }),
+    };
+  }
+  if (driver === "bun-sql") {
+    const client = new BunSQL({ url, max });
+    return {
+      db: drizzleBunSql({ client }) as unknown as AnyPgDatabase,
+      driver,
+      close: () => client.close({ timeout: 5 }),
     };
   }
   const pool = new pg.Pool({ connectionString: url, max });

@@ -38,15 +38,16 @@ jobs:
           fi
 
   integration:
-    # Oldest and newest supported Postgres majors, each with both drivers. Once more with a
-    # postgres-js client that renames every result column (postgres.pascal), as an app's might.
+    # Oldest and newest supported Postgres majors, each with every driver: postgres-js, pg and
+    # Bun.SQL. Once more with a postgres-js client that renames every result column
+    # (postgres.pascal), as an app's might.
     name: Integration (Postgres ${{ matrix.postgres }}, ${{ matrix.driver }}${{ matrix.transform && format(', postgres.{0}', matrix.transform) || '' }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
         postgres: ["16", "18"]
-        driver: [postgres-js, node-postgres]
+        driver: [postgres-js, node-postgres, bun-sql]
         transform: [""]
         include:
           - { postgres: "18", driver: postgres-js, transform: pascal }

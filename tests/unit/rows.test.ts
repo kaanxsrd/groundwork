@@ -1,5 +1,33 @@
 import { describe, expect, test } from "bun:test";
-import { rowsOf } from "../../src/internal/db.ts";
+import { pgCode, pgMessage, rowsOf } from "../../src/internal/db.ts";
+
+describe("pgCode", () => {
+  const wrapped = (cause: unknown) => Object.assign(new Error("Failed query: select …"), { cause });
+
+  test("finds the SQLSTATE from postgres-js and pg, plain or wrapped by Drizzle", () => {
+    const driverError = Object.assign(new Error("duplicate key"), { code: "23505" });
+    expect(pgCode(driverError)).toBe("23505");
+    expect(pgCode(wrapped(driverError))).toBe("23505");
+    expect(pgMessage(wrapped(driverError))).toBe("duplicate key");
+  });
+
+  test("finds it in errno for Bun.SQL, whose code is its own kind of error", () => {
+    const bunError = Object.assign(new Error('column "claims" does not exist'), {
+      name: "PostgresError",
+      code: "ERR_POSTGRES_SERVER_ERROR",
+      errno: "42703",
+    });
+    expect(pgCode(bunError)).toBe("42703");
+    expect(pgCode(wrapped(bunError))).toBe("42703");
+    expect(pgMessage(wrapped(bunError))).toBe('column "claims" does not exist');
+  });
+
+  test("ignores codes that aren't SQLSTATEs, such as a connection error's", () => {
+    expect(pgCode(Object.assign(new Error("refused"), { code: "ECONNREFUSED" }))).toBeUndefined();
+    expect(pgCode(null)).toBeUndefined();
+    expect(pgCode("text")).toBeUndefined();
+  });
+});
 
 describe("rowsOf", () => {
   test("takes postgres-js arrays and node-postgres { rows } as they are", () => {

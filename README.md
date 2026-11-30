@@ -307,11 +307,11 @@ groundwork isn't for edge runtimes, databases other than Postgres, or stacks tha
 ## Requirements
 
 - PostgreSQL 16 or newer.
-- `drizzle-orm` 0.45 with any Postgres driver (`postgres`, `pg`, Neon's websocket driver…). groundwork's own statements are all single statements; passing `{ tx }` needs a driver that supports transactions. CI tests `postgres` and `pg`. groundwork 1.x works with Drizzle 0.45. Drizzle 1.0 will come with groundwork 2.0: the table types are tied to the Drizzle major, so moving changes them. Until then, CI also runs the tests against Drizzle 1.0's release candidate. A postgres-js client with a built-in column transform (`postgres.camel`, `postgres.pascal` or `postgres.kebab`) works too; a custom `transform` that renames columns another way doesn't.
+- `drizzle-orm` 0.45 with any Postgres driver (`postgres`, `pg`, Bun's built-in `Bun.SQL`, Neon's websocket driver…). groundwork's own statements are all single statements; passing `{ tx }` needs a driver that supports transactions. CI tests `postgres`, `pg` and `Bun.SQL`. groundwork 1.x works with Drizzle 0.45. Drizzle 1.0 will come with groundwork 2.0: the table types are tied to the Drizzle major, so moving changes them. Until then, CI also runs the tests against Drizzle 1.0's release candidate. A postgres-js client with a built-in column transform (`postgres.camel`, `postgres.pascal` or `postgres.kebab`) works too; a custom `transform` that renames columns another way doesn't.
 - Node.js 22+ or Bun 1.4+. ESM only.
 - TypeScript 5.9+ if you use the types (CI checks 5.9, 6.0 and 7.0).
 - For `@vantedev/groundwork/next`: nothing extra. It never imports `next`; CI tests it with Next.js 16.
-- Optional: Redis, only for the Redis rate-limit store (tested with Redis 8, ioredis 6 and node-redis 6).
+- Optional: Redis, only for the Redis rate-limit store (tested with Redis 8, ioredis 6, node-redis 6 and Bun's `RedisClient`).
 
 ## Documentation
 

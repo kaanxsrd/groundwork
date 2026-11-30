@@ -58,17 +58,26 @@ function snakeCase(key: string): string {
     .replace(/[A-Z]/g, (letter, index: number) => (index === 0 ? "" : "_") + letter.toLowerCase());
 }
 
-/** Postgres's error code, whether the driver or Drizzle wrapped it. */
+const SQLSTATE = /^[0-9A-Z]{5}$/;
+
+/** The SQLSTATE an error carries itself: in `code` for postgres-js and pg, in `errno` for Bun.SQL. */
+function sqlState(error: unknown): string | undefined {
+  if (error === null || typeof error !== "object") return undefined;
+  const { code, errno } = error as { code?: unknown; errno?: unknown };
+  // Bun.SQL's code is its own kind of error, such as ERR_POSTGRES_SERVER_ERROR.
+  if (typeof errno === "string" && SQLSTATE.test(errno)) return errno;
+  if (typeof code === "string" && SQLSTATE.test(code)) return code;
+  return undefined;
+}
+
+/** Postgres's SQLSTATE, such as `23505`, whether the driver or Drizzle wrapped it. */
 export function pgCode(error: unknown): string | undefined {
-  const own = (error as { code?: unknown })?.code;
-  if (typeof own === "string") return own;
-  const cause = (error as { cause?: { code?: unknown } })?.cause?.code;
-  return typeof cause === "string" ? cause : undefined;
+  return sqlState(error) ?? sqlState((error as { cause?: unknown } | null)?.cause);
 }
 
 /** Postgres's own message, without the "Failed query: …" Drizzle wraps it in. */
 export function pgMessage(error: unknown): string {
-  const own = typeof (error as { code?: unknown })?.code === "string";
+  const own = sqlState(error) !== undefined;
   const source = own ? error : ((error as { cause?: unknown })?.cause ?? error);
   return source instanceof Error ? source.message : String(source);
 }

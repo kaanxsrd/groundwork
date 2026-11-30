@@ -159,6 +159,12 @@ const store = redisStore({
 const store = redisStore({
   client: { eval: (script, keys, args) => redis.eval(script, { keys, arguments: args }) },
 });
+// Bun's built-in RedisClient
+const store = redisStore({
+  client: {
+    eval: (script, keys, args) => redis.send("EVAL", [script, String(keys.length), ...keys, ...args]),
+  },
+});
 
 createGroundwork({ db, tables, secret, rateLimit: { store } });
 ```

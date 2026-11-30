@@ -17,6 +17,8 @@ npx drizzle-kit generate   # writes the migration; read it
 npx drizzle-kit migrate    # or apply it however you apply migrations today
 ```
 
+If your project applies its schema with `npx drizzle-kit push` instead of migration files, that works the same way: push again after upgrading groundwork.
+
 **Only the tables you export are created.** Destructure just the ones for the modules you use. If a later release adds a module, `groundworkTables()` returns one more table, but nothing changes in your database until you export them.
 
 **After upgrading groundwork, run `npx drizzle-kit generate` again.** A release can add a column to a table you export (0.4.0 added `claims` to `gw_jobs`), and its changelog entry says so. Apply the migration before you deploy the new version: groundwork's statements use the new column straight away.

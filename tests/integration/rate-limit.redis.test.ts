@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
+import { RedisClient } from "bun";
 import { Redis } from "ioredis";
 import { createClient } from "redis";
 import { deriveSubkey } from "../../src/internal/crypto.ts";
@@ -27,9 +28,14 @@ type NodeRedis = ReturnType<typeof createClient>;
 const fromNodeRedis = (client: NodeRedis): RedisEvalClient => ({
   eval: (script, keys, args) => client.eval(script, { keys, arguments: args }),
 });
+const fromBunRedis = (client: RedisClient): RedisEvalClient => ({
+  eval: (script, keys, args) =>
+    client.send("EVAL", [script, String(keys.length), ...keys, ...args]),
+});
 
 let ioredis: Redis;
 let nodeRedis: NodeRedis;
+let bunRedis: RedisClient;
 const extra: Redis[] = [];
 
 beforeAll(async () => {
@@ -37,11 +43,14 @@ beforeAll(async () => {
   await ioredis.connect();
   nodeRedis = createClient({ url: REDIS_URL });
   await nodeRedis.connect();
+  bunRedis = new RedisClient(REDIS_URL);
+  await bunRedis.connect();
 });
 
 afterAll(async () => {
   const keys = await ioredis.keys(`${prefix}*`);
   if (keys.length > 0) await ioredis.del(...keys);
+  bunRedis.close();
   await Promise.all([ioredis.quit(), nodeRedis.quit(), ...extra.map((r) => r.quit())]);
 });
 
@@ -61,6 +70,17 @@ rateLimitConformance(
   () => (clock, logger) =>
     createRateLimiter({
       store: redisStore({ client: fromNodeRedis(nodeRedis), prefix }),
+      secret: TEST_SECRET,
+      clock,
+      logger,
+    }),
+);
+
+rateLimitConformance(
+  "redis store (Bun's RedisClient)",
+  () => (clock, logger) =>
+    createRateLimiter({
+      store: redisStore({ client: fromBunRedis(bunRedis), prefix }),
       secret: TEST_SECRET,
       clock,
       logger,
