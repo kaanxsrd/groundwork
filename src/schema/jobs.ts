@@ -54,6 +54,9 @@ export function buildJobsTable<TSchema extends string | undefined>(factory: Tabl
       dedupeKey: text("dedupe_key"),
       lastError: text("last_error"),
       result: jsonb("result").$type<unknown>(),
+      // `{ claim, value }`: what the handler last reported with context.progress(), and which
+      // claim reported it, so a retry never shows the previous attempt's progress.
+      progress: jsonb("progress").$type<unknown>(),
       createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
       startedAt: timestamp("started_at", { withTimezone: true }),
       completedAt: timestamp("completed_at", { withTimezone: true }),

@@ -310,6 +310,8 @@ The one Redis capability the store needs: running a Lua script. Adapt your clien
 const client = { eval: (script, keys, args) => redis.eval(script, keys.length, ...keys, ...args) };
 // node-redis
 const client = { eval: (script, keys, args) => redis.eval(script, { keys, arguments: args }) };
+// Bun's built-in RedisClient
+const client = { eval: (script, keys, args) => redis.send("EVAL", [script, String(keys.length), ...keys, ...args]) };
 ```
 
 #### Methods

@@ -66,6 +66,23 @@ gw.jobs.define(type, { schema, run, maxAttempts, backoff, timeout, priority, onE
 
 `context` has `id`, `type`, `attempt` (1 on the first try), `maxAttempts`, `createdAt` and `signal`. Pass `signal` to `fetch` and database calls, so a timed-out job actually stops.
 
+**Progress:** `context.progress(value)` stores any JSON value, such as `{ done, total, message }`, that `get(id)` and `list()` return as `progress` while the job runs and after it finishes. A dashboard that started a job can poll `get(id)` to show how far it got. Each call replaces the last one and is one UPDATE, so report every second or so rather than for every item. It resolves `false` if this worker no longer holds the job. A retry starts from `null` again, so an earlier attempt's progress never shows.
+
+```ts
+const rebuild = gw.jobs.define("roles.rebuild", {
+  async run({ guildId }: { guildId: string }, { progress }) {
+    const members = await listMembers(guildId);
+    for (const [index, member] of members.entries()) {
+      await syncRoles(member);
+      if (index % 50 === 0) await progress({ done: index, total: members.length });
+    }
+    await progress({ done: members.length, total: members.length });
+  },
+});
+```
+
+`progress` needs the `progress` column, which 1.1.0 added to `gw_jobs`. Everything else works before you apply that migration: `get()` and `list()` report `progress: null`, and only `context.progress()` throws, with an `invalid_config` error that says to migrate.
+
 **Payloads are stored as JSON.** Dates become ISO strings and bigints become strings. Use `z.coerce.date()` (or your library's equivalent) when a payload carries dates. A stored payload that fails the schema (written by an older release, say) fails at once without retrying, since it never would pass. The same goes for a schema whose `validate` throws, so keep it pure: no database or network calls that can fail for a passing reason.
 
 ## Enqueueing

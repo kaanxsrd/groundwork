@@ -17,10 +17,20 @@ export interface JobContext {
    */
   readonly signal: AbortSignal;
   readonly createdAt: Date;
+  /**
+   * Reports how far the handler has got, such as `{ done: 40, total: 120 }`, for a dashboard
+   * to read from `jobs.get(id)` while the job runs. Any JSON value; each call replaces the last
+   * and is one UPDATE, so report every second or so, not for every item. Resolves `false` if
+   * this worker no longer holds the job. Needs the `progress` column (added in 1.1.0).
+   */
+  progress(value: unknown): Promise<boolean>;
 }
 
 export interface ScheduleContext extends JobContext {
-  /** When this tick was claimed. */
+  /**
+   * The slot this tick is for: when it was claimed, or for a cron schedule, the cron slot (a
+   * missed slot keeps its own time when it runs late).
+   */
   readonly scheduledAt: Date;
 }
 
@@ -219,6 +229,11 @@ export interface JobRecord {
   readonly lastError: string | null;
   /** What the handler returned, as JSON. */
   readonly result: unknown;
+  /**
+   * What the latest run last reported with `context.progress()`, or `null`. Kept after the job
+   * finishes; a retry starts from `null` again.
+   */
+  readonly progress: unknown;
   readonly createdAt: Date;
   readonly startedAt: Date | null;
   readonly completedAt: Date | null;

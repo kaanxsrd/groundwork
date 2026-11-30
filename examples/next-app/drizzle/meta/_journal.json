@@ -15,6 +15,13 @@
       "when": 1795594609486,
       "tag": "0001_jobs_claims",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796031022658,
+      "tag": "0002_job_progress",
+      "breakpoints": true
     }
   ]
 }

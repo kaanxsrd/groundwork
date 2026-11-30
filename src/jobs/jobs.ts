@@ -160,6 +160,8 @@ interface StoredJob {
   started_at: number | null;
   completed_at: number | null;
   updated_at: number;
+  /** Only in records read by get() and list(). */
+  progress?: unknown;
 }
 
 const ms = (column: string) => `(extract(epoch from ${column}) * 1000)::float8`;
@@ -171,6 +173,21 @@ const RECORD = sql.raw(`jsonb_build_object(
   'last_error', j.last_error, 'result', j.result, 'created_at', ${ms("j.created_at")},
   'started_at', ${ms("j.started_at")}, 'completed_at', ${ms("j.completed_at")}, 'updated_at', ${ms("j.updated_at")}
 )::text`);
+
+/**
+ * RECORD plus the latest run's progress, for get() and list(). Read through to_jsonb(j), which
+ * gives null for a column the table doesn't have yet, so these keep working before the migration
+ * that adds progress is applied. Progress from an earlier claim (a previous attempt) is left out.
+ */
+const RECORD_WITH_PROGRESS = sql.raw(`(jsonb_build_object(
+  'id', j.id::text, 'type', j.type, 'payload', j.payload, 'status', j.status, 'priority', j.priority,
+  'attempts', j.attempts, 'max_attempts', j.max_attempts, 'claims', j.claims, 'run_at', ${ms("j.run_at")},
+  'locked_until', ${ms("j.locked_until")}, 'locked_by', j.locked_by, 'dedupe_key', j.dedupe_key,
+  'last_error', j.last_error, 'result', j.result, 'created_at', ${ms("j.created_at")},
+  'started_at', ${ms("j.started_at")}, 'completed_at', ${ms("j.completed_at")}, 'updated_at', ${ms("j.updated_at")},
+  'progress', case when to_jsonb(j) #>> '{progress,claim}' = j.claims::text
+    then to_jsonb(j) #> '{progress,value}' end
+))::text`);
 
 const toDate = (value: number | null) => (value === null ? null : new Date(value));
 
@@ -198,6 +215,7 @@ function toRecord(row: StoredJob): JobRecord {
     dedupeKey: row.dedupe_key,
     lastError: row.last_error,
     result: row.result,
+    progress: row.progress ?? null,
     createdAt: new Date(row.created_at),
     startedAt: toDate(row.started_at),
     completedAt: toDate(row.completed_at),
@@ -979,6 +997,32 @@ export function createJobs(options: JobsOptions): Jobs {
   const owned = (job: StoredJob) =>
     sql`j.id = ${job.id}::uuid and j.status = 'running' and j.locked_by = ${workerId}::text and j.claims = ${job.claims}::int`;
 
+  /**
+   * Stores what a running handler reports, with the claim that reported it. Only while this
+   * worker still holds the job; after it lost the lease the report is dropped. Returns whether
+   * it was stored.
+   */
+  async function reportProgress(job: StoredJob, value: unknown): Promise<boolean> {
+    const json = JSON.stringify(toJsonValue(value));
+    try {
+      const rows = rowsOf(
+        await db.execute(sql`
+          update ${table} as j
+          set progress = jsonb_build_object('claim', j.claims, 'value', ${jsonbParam(json)}),
+            updated_at = ${now()}
+          where ${owned(job)} returning 1`),
+      );
+      return rows.length > 0;
+    } catch (error) {
+      if (pgCode(error) !== "42703") throw error;
+      throw new GroundworkError(
+        "invalid_config",
+        `The jobs table has no progress column yet (${pgMessage(error)}). Generate a migration with drizzle-kit and apply it: 1.1.0 added "progress".`,
+        { cause: error },
+      );
+    }
+  }
+
   async function extendLease(job: StoredJob): Promise<boolean> {
     const rows = rowsOf(
       await db.execute(sql`
@@ -1076,6 +1120,7 @@ export function createJobs(options: JobsOptions): Jobs {
       maxAttempts: job.max_attempts,
       signal: controller.signal,
       createdAt: new Date(job.created_at),
+      progress: (value: unknown) => reportProgress(job, value),
       ...(handler.schedule
         ? {
             scheduledAt: scheduledAtOf(job),
@@ -1473,7 +1518,7 @@ export function createJobs(options: JobsOptions): Jobs {
     async get(id) {
       if (!validId(id)) return null;
       const [job] = await selectRecords(
-        sql`select ${RECORD} as record from ${table} j where j.id = ${id}::uuid`,
+        sql`select ${RECORD_WITH_PROGRESS} as record from ${table} j where j.id = ${id}::uuid`,
       );
       return job ? toRecord(job) : null;
     },
@@ -1511,7 +1556,7 @@ export function createJobs(options: JobsOptions): Jobs {
       const where =
         conditions.length === 0 ? sql`` : sql`where ${sql.join(conditions, sql` and `)}`;
       const jobs = await selectRecords(
-        sql`select ${RECORD} as record from ${table} j ${where} order by j.created_at desc, j.id desc limit ${limit}`,
+        sql`select ${RECORD_WITH_PROGRESS} as record from ${table} j ${where} order by j.created_at desc, j.id desc limit ${limit}`,
       );
       return jobs.map(toRecord);
     },

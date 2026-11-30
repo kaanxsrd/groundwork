@@ -29,6 +29,44 @@ await jobs.work({ concurrency: 4, signal });
 
 ## Interfaces
 
+### CronScheduleOptions
+
+A schedule on cron slots: five fields (minute, hour, day of month, month, day of week), such as
+`"0 9 * * 1-5"`, or `@daily`, `@weekly`, `@monthly`, `@yearly` or `@hourly`.
+
+#### Properties
+
+##### backoff?
+
+> `readonly` `optional` **backoff?**: [`BackoffOptions`](#backoffoptions)
+
+Defaults to `{ base: "5s", max: "1m" }`.
+
+##### cron
+
+> `readonly` **cron**: `string`
+
+##### maxAttempts?
+
+> `readonly` `optional` **maxAttempts?**: `number`
+
+Tries per tick. Defaults to 3.
+
+##### timeout?
+
+> `readonly` `optional` **timeout?**: `false` \| `` `${number}ms` `` \| `` `${number}s` `` \| `` `${number}m` `` \| `` `${number}h` `` \| `` `${number}d` `` \| `` `${number}w` ``
+
+Defaults to `"5m"`.
+
+##### timezone?
+
+> `readonly` `optional` **timezone?**: `string`
+
+The IANA time zone the slots are in, such as `"Europe/Istanbul"`. Defaults to `"UTC"`, not
+the server's own zone, so a schedule doesn't move when the server does.
+
+***
+
 ### EnqueueManyItem
 
 One job for `enqueueMany`: its payload, and `enqueue`'s options except `tx` and `replace`.
@@ -73,7 +111,7 @@ Overrides the type's `maxAttempts`.
 
 ###### Inherited from
 
-[`EnqueueOptions`](#enqueueoptions).[`maxAttempts`](#maxattempts-1)
+[`EnqueueOptions`](#enqueueoptions).[`maxAttempts`](#maxattempts-2)
 
 ##### payload
 
@@ -218,6 +256,27 @@ Aborted when the job's `timeout` passes, or if this worker loses the job's lease
 ##### type
 
 > `readonly` **type**: `string`
+
+#### Methods
+
+##### progress()
+
+> **progress**(`value`): `Promise`\<`boolean`\>
+
+Reports how far the handler has got, such as `{ done: 40, total: 120 }`, for a dashboard
+to read from `jobs.get(id)` while the job runs. Any JSON value; each call replaces the last
+and is one UPDATE, so report every second or so, not for every item. Resolves `false` if
+this worker no longer holds the job. Needs the `progress` column (added in 1.1.0).
+
+###### Parameters
+
+###### value
+
+`unknown`
+
+###### Returns
+
+`Promise`\<`boolean`\>
 
 ***
 
@@ -600,6 +659,13 @@ Every time a worker claimed it, whatever was replaced or retried since.
 
 > `readonly` **priority**: `number`
 
+##### progress
+
+> `readonly` **progress**: `unknown`
+
+What the latest run last reported with `context.progress()`, or `null`. Kept after the job
+finishes; a retry starts from `null` again.
+
 ##### result
 
 > `readonly` **result**: `unknown`
@@ -810,6 +876,8 @@ Runs due jobs and schedules until none are left or `budget` runs out. For cron a
 
 ##### schedule()
 
+###### Call Signature
+
 > **schedule**(`name`, `options`, `run`): `void`
 
 Runs `run` every `every`, once per tick across all instances, as a job (with retries and history).
@@ -823,6 +891,32 @@ Runs `run` every `every`, once per tick across all instances, as a job (with ret
 ###### options
 
 [`ScheduleOptions`](#scheduleoptions)
+
+###### run
+
+(`context`) => `unknown`
+
+###### Returns
+
+`void`
+
+###### Call Signature
+
+> **schedule**(`name`, `options`, `run`): `void`
+
+Runs `run` on each cron slot, in `timezone`, once per slot across all instances, as a job.
+A slot missed while nothing was running runs once when a worker is back, with `scheduledAt`
+the slot itself.
+
+###### Parameters
+
+###### name
+
+`string`
+
+###### options
+
+[`CronScheduleOptions`](#cronscheduleoptions)
 
 ###### run
 
@@ -1067,13 +1161,14 @@ What a handler gets besides its payload.
 
 ###### Inherited from
 
-[`JobContext`](#jobcontext).[`maxAttempts`](#maxattempts-2)
+[`JobContext`](#jobcontext).[`maxAttempts`](#maxattempts-3)
 
 ##### scheduledAt
 
 > `readonly` **scheduledAt**: `Date`
 
-When this tick was claimed.
+The slot this tick is for: when it was claimed, or for a cron schedule, the cron slot (a
+missed slot keeps its own time when it runs late).
 
 ##### signal
 
@@ -1094,15 +1189,48 @@ Aborted when the job's `timeout` passes, or if this worker loses the job's lease
 
 [`JobContext`](#jobcontext).[`type`](#type)
 
+#### Methods
+
+##### progress()
+
+> **progress**(`value`): `Promise`\<`boolean`\>
+
+Reports how far the handler has got, such as `{ done: 40, total: 120 }`, for a dashboard
+to read from `jobs.get(id)` while the job runs. Any JSON value; each call replaces the last
+and is one UPDATE, so report every second or so, not for every item. Resolves `false` if
+this worker no longer holds the job. Needs the `progress` column (added in 1.1.0).
+
+###### Parameters
+
+###### value
+
+`unknown`
+
+###### Returns
+
+`Promise`\<`boolean`\>
+
+###### Inherited from
+
+[`JobContext`](#jobcontext).[`progress`](#progress)
+
 ***
 
 ### ScheduleHealth
 
 #### Properties
 
+##### cron
+
+> `readonly` **cron**: `string` \| `null`
+
+The cron expression, or `null` for an `every` schedule.
+
 ##### every
 
 > `readonly` **every**: `` `${number}ms` `` \| `` `${number}s` `` \| `` `${number}m` `` \| `` `${number}h` `` \| `` `${number}d` `` \| `` `${number}w` ``
+
+How far apart runs are. For a cron schedule, the longest gap between two of them.
 
 ##### healthy
 
@@ -1133,6 +1261,12 @@ Succeeded within three intervals.
 ##### nextRunAt
 
 > `readonly` **nextRunAt**: `Date`
+
+##### timezone
+
+> `readonly` **timezone**: `string` \| `null`
+
+The cron schedule's time zone, or `null` for an `every` schedule.
 
 ***
 
