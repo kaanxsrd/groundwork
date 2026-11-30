@@ -13,6 +13,7 @@ import {
 } from "@vantedev/groundwork";
 import { createApiKeys, type VerifyResult } from "@vantedev/groundwork/api-keys";
 import { type AuditEntry, createAuditLog, diff } from "@vantedev/groundwork/audit";
+import { createHttpHelpers } from "@vantedev/groundwork/http";
 import { createIdempotency, type Jsonify, type RunResult } from "@vantedev/groundwork/idempotency";
 import {
   createJobs,
@@ -194,6 +195,28 @@ function anyInstance(instance: Groundwork): void {
   void instance;
 }
 anyInstance(gwKeys);
+// The /http wrappers: apiKey flows into nested wrappers, and the route takes any second argument
+// a server passes (Bun.serve's server, say).
+const http = createHttpHelpers(gwKeys);
+const billing = http.withApiKey(
+  ["billing:read"],
+  http.withRateLimit(
+    rateLimits
+      ? createRateLimiter({ db: jsDb, table: rateLimits, secret }).rule({
+          name: "b",
+          limit: 1,
+          window: "1s",
+        })
+      : (null as never),
+    (_request, { apiKey }) => apiKey.id,
+    async (_request, { apiKey }) => Response.json({ owner: apiKey.ownerId }),
+  ),
+);
+declare const bunServer: { upgrade(request: Request): boolean };
+const bunRoute: (request: Request, server: typeof bunServer) => Promise<Response> = billing;
+void bunRoute;
+// @ts-expect-error not a declared scope
+http.withApiKey(["posts:read"], async () => new Response());
 anyInstance(
   createGroundwork({ db: jsDb, tables: { auditLog }, secret, audit: { actions: ["post.create"] } }),
 );

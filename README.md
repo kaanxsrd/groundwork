@@ -85,8 +85,8 @@ Safe retries per the IETF draft. A repeated request gets the stored response; a 
 </td>
     <td width="50%" valign="top">
 
-**[Next.js helpers](docs/next.md)**<br>
-`withApiKey`, `withRateLimit` and `withIdempotency` route wrappers that nest with full typing, a cron route for jobs, and client IPs read only from the proxy you trust.
+**[Next.js](docs/next.md) and [HTTP helpers](docs/http.md)**<br>
+`withApiKey`, `withRateLimit` and `withIdempotency` route wrappers that nest with full typing, for Next.js or any `Request`/`Response` server such as `Bun.serve`, plus a cron route for jobs and client IPs read only from the proxy you trust.
 
 </td>
   </tr>
@@ -325,6 +325,8 @@ groundwork isn't for edge runtimes, databases other than Postgres, or stacks tha
 | [Background jobs](docs/jobs.md) | Workers, leases, retries, schedules, health |
 | [Idempotency keys](docs/idempotency.md) | What's stored, status codes, crashes, `run()` |
 | [Next.js helpers](docs/next.md) | Route wrappers, the jobs cron route, client IPs |
+| [HTTP helpers](docs/http.md) | The same wrappers for `Bun.serve`, Deno, Hono and tRPC |
+| [Bots and backends](docs/backend.md) | Cooldowns, strikes, cron in your time zone, temp bans, duplicate events, on Bun |
 | [Testing your app](docs/testing.md) | Real Postgres, the test clock, calling routes directly |
 | [Migrating](docs/migrating.md) | Moving off hand-rolled tables, module by module |
 | [Example app](examples/next-app) | Every module in one Next.js 16 app |

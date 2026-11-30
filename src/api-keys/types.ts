@@ -228,4 +228,10 @@ export interface ApiKeys<TScope extends string = string> {
   ): Promise<VerifyResult<TScope>>;
   /** Replaces any key in `text` with its prefix, for logs and URLs. */
   redactKeys(text: string): string;
+  /**
+   * The scopes in `scopes` that `key` doesn't grant, exactly or by `resource:*`; empty when it
+   * grants them all. For a key you already verified once per request, such as in a tRPC
+   * middleware that checks each procedure's scopes. No database work.
+   */
+  missingScopes(key: ApiKeyRecord<TScope>, scopes: readonly TScope[]): TScope[];
 }

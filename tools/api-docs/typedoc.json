@@ -10,6 +10,7 @@
     "../../src/jobs/index.ts",
     "../../src/idempotency/index.ts",
     "../../src/next/index.ts",
+    "../../src/http/index.ts",
     "../../src/testing/index.ts"
   ],
   "tsconfig": "./tsconfig.json",

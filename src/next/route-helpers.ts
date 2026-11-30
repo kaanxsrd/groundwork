@@ -3,7 +3,7 @@ import type { HandleOptions, Idempotency } from "../idempotency/types.ts";
 import { GroundworkError } from "../internal/errors.ts";
 import type { RateLimitRule } from "../rate-limit/types.ts";
 import { clientIpFrom, resolveTrustProxy, type TrustProxy } from "./client-ip.ts";
-import { withHeaders } from "./response.ts";
+import { rateLimited, withHeaders } from "./response.ts";
 
 /**
  * The second argument Next.js passes a route handler. Use your route's own type for typed params:
@@ -78,20 +78,6 @@ export interface RouteHelpers<TScope extends string> {
   ): (request: TRequest, context: TContext) => Promise<Response>;
   /** The client's IP, from the header `trustProxy` names, or `null`. */
   clientIp(input: Request | Headers): string | null;
-}
-
-/** The JSON 429 `withRateLimit` sends. */
-function rateLimited(headers: Readonly<Record<string, string>>, retryAfterMs: number): Response {
-  const seconds = Math.max(1, Math.ceil(retryAfterMs / 1_000));
-  return Response.json(
-    {
-      error: {
-        code: "rate_limited",
-        message: `Too many requests. Try again in ${seconds} second${seconds === 1 ? "" : "s"}.`,
-      },
-    },
-    { status: 429, headers: { "Cache-Control": "no-store", ...headers } },
-  );
 }
 
 /**

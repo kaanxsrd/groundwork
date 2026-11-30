@@ -8,6 +8,8 @@
 - [Background jobs](jobs.md): defining and enqueueing jobs, workers, leases, retries, schedules, health.
 - [Idempotency keys](idempotency.md): safe retries for HTTP handlers, webhooks and anything else, with stored responses.
 - [Next.js route helpers](next.md): `withApiKey`, `withRateLimit`, `withIdempotency`, a cron route for jobs, and the client's IP.
+- [HTTP helpers for any server](http.md): the same wrappers for `Bun.serve`, Deno, Hono and tRPC.
+- [Bots and long-running backends](backend.md): cooldowns, strikes, schedules in your time zone, temp bans, debouncing, duplicate events and dashboard jobs, on Bun.
 - [Testing your app](testing.md): real Postgres, the test clock, running jobs and calling routes in tests.
 - [Migrating from hand-rolled tables](migrating.md): what to do with old data, module by module and app by app.
 - [Releasing](releasing.md): for maintainers, how a version gets to npm with provenance.

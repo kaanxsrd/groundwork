@@ -323,6 +323,28 @@ Deletes a revoked key's record. Active keys must be revoked first.
 
 `Promise`\<[`ApiKeyRecord`](#apikeyrecord)\<`TScope`\>[]\>
 
+##### missingScopes()
+
+> **missingScopes**(`key`, `scopes`): `TScope`[]
+
+The scopes in `scopes` that `key` doesn't grant, exactly or by `resource:*`; empty when it
+grants them all. For a key you already verified once per request, such as in a tRPC
+middleware that checks each procedure's scopes. No database work.
+
+###### Parameters
+
+###### key
+
+[`ApiKeyRecord`](#apikeyrecord)\<`TScope`\>
+
+###### scopes
+
+readonly `TScope`[]
+
+###### Returns
+
+`TScope`[]
+
 ##### redactKeys()
 
 > **redactKeys**(`text`): `string`

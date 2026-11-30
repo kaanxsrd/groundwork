@@ -21,3 +21,20 @@ export function withHeaders(
     return copy;
   }
 }
+
+/** The JSON 429 the rate-limit wrappers send. */
+export function rateLimited(
+  headers: Readonly<Record<string, string>>,
+  retryAfterMs: number,
+): Response {
+  const seconds = Math.max(1, Math.ceil(retryAfterMs / 1_000));
+  return Response.json(
+    {
+      error: {
+        code: "rate_limited",
+        message: `Too many requests. Try again in ${seconds} second${seconds === 1 ? "" : "s"}.`,
+      },
+    },
+    { status: 429, headers: { "Cache-Control": "no-store", ...headers } },
+  );
+}

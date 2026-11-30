@@ -899,6 +899,16 @@ export function createApiKeys<const TScopes extends Record<string, string>>(
     },
 
     redactKeys: (text) => redactKeys(text, namespace),
+
+    missingScopes(key, scopes) {
+      if (!Array.isArray(key?.scopes) || !Array.isArray(scopes)) {
+        throw new GroundworkError(
+          "invalid_argument",
+          "missingScopes(key, scopes) needs a key record and an array of scopes.",
+        );
+      }
+      return scopeRules.missing(key.scopes, scopes) as TScope[];
+    },
   };
   return apiKeys;
 }
