@@ -132,6 +132,13 @@ export interface EnqueueManyOptions {
   readonly tx?: GroundworkDatabase | undefined;
 }
 
+export interface CancelOptions {
+  /** The dedupe key the job was enqueued with. */
+  readonly dedupeKey: string;
+  /** Cancel inside this transaction: it only takes effect if it commits. */
+  readonly tx?: GroundworkDatabase | undefined;
+}
+
 export interface JobHandle<TType extends string, TInput> {
   readonly type: TType;
   enqueue(payload: TInput, options?: EnqueueOptions): Promise<EnqueueResult>;
@@ -145,6 +152,11 @@ export interface JobHandle<TType extends string, TInput> {
     jobs: readonly EnqueueManyItem<TInput>[],
     options?: EnqueueManyOptions,
   ): Promise<EnqueueResult[]>;
+  /**
+   * Cancels the pending job of this type enqueued with `dedupeKey`, such as the unban of a temp
+   * ban lifted early. Returns whether there was one. A job already running isn't cancelled.
+   */
+  cancel(options: CancelOptions): Promise<boolean>;
 }
 
 export interface ScheduleOptions {

@@ -125,3 +125,70 @@ describe("job runtime", () => {
     expect(rows).toEqual([{ status: "completed" }]);
   });
 });
+
+describe("cancel by dedupe key", () => {
+  test("cancels the pending job with that key, and only that one", async () => {
+    const jobs = jobsWith();
+    const unban = jobs.define(unique("unban"), { run() {} });
+    const other = jobs.define(unique("other"), { run() {} });
+    const key = "unban:guild-1:user-1";
+    const { id } = await unban.enqueue({}, { dedupeKey: key, delay: "1h" });
+    const { id: otherId } = await other.enqueue({}, { dedupeKey: key, delay: "1h" });
+
+    expect(await unban.cancel({ dedupeKey: key })).toBe(true);
+    expect(await jobs.get(id)).toMatchObject({ status: "cancelled" });
+    expect(await jobs.get(otherId)).toMatchObject({ status: "pending" });
+    expect(await unban.cancel({ dedupeKey: key })).toBe(false);
+    // The key is free again.
+    expect(await unban.enqueue({}, { dedupeKey: key })).toMatchObject({ created: true });
+  });
+
+  test("inside a transaction that rolls back, nothing is cancelled", async () => {
+    const jobs = jobsWith();
+    const reminder = jobs.define(unique("reminder"), { run() {} });
+    const { id } = await reminder.enqueue({}, { dedupeKey: "r-1", delay: "1h" });
+    await database.current.db
+      .transaction(async (tx) => {
+        expect(await reminder.cancel({ dedupeKey: "r-1", tx })).toBe(true);
+        throw new Error("roll back");
+      })
+      .catch(() => {});
+    expect(await jobs.get(id)).toMatchObject({ status: "pending" });
+  });
+
+  test("a running job isn't cancelled", async () => {
+    const jobs = jobsWith();
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let started = () => {};
+    const running = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    const slow = jobs.define(unique("slow"), {
+      async run() {
+        started();
+        await held;
+      },
+    });
+    const { id } = await slow.enqueue({}, { dedupeKey: "s-1" });
+    const run = jobs.runOnce({ budget: "5s" });
+    await running;
+    expect(await slow.cancel({ dedupeKey: "s-1" })).toBe(false);
+    release();
+    await run;
+    expect(await jobs.get(id)).toMatchObject({ status: "completed" });
+  });
+
+  test("an invalid key is refused", async () => {
+    const jobs = jobsWith();
+    const handle = jobs.define(unique("bad.key"), { run() {} });
+    for (const dedupeKey of ["", "a\u0000b", 5]) {
+      const error = await handle
+        .cancel({ dedupeKey: dedupeKey as never })
+        .catch((thrown: unknown) => thrown);
+      expect(isGroundworkError(error) && error.code).toBe("invalid_argument");
+    }
+  });
+});

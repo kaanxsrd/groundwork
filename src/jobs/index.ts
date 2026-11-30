@@ -29,6 +29,7 @@ export type { StandardSchemaV1 } from "../internal/standard-schema.ts";
 export { createJobs, type JobsOptions } from "./jobs.ts";
 export type {
   BackoffOptions,
+  CancelOptions,
   CronScheduleOptions,
   EnqueueManyItem,
   EnqueueManyOptions,

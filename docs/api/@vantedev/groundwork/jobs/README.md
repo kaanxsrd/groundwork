@@ -29,6 +29,24 @@ await jobs.work({ concurrency: 4, signal });
 
 ## Interfaces
 
+### CancelOptions
+
+#### Properties
+
+##### dedupeKey
+
+> `readonly` **dedupeKey**: `string`
+
+The dedupe key the job was enqueued with.
+
+##### tx?
+
+> `readonly` `optional` **tx?**: [`GroundworkDatabase`](../../groundwork.md#groundworkdatabase)
+
+Cancel inside this transaction: it only takes effect if it commits.
+
+***
+
 ### CronScheduleOptions
 
 A schedule on cron slots: five fields (minute, hour, day of month, month, day of week), such as
@@ -91,7 +109,7 @@ While a job of this type with this key is pending or running, enqueueing it agai
 
 ###### Inherited from
 
-[`EnqueueOptions`](#enqueueoptions).[`dedupeKey`](#dedupekey-1)
+[`EnqueueOptions`](#enqueueoptions).[`dedupeKey`](#dedupekey-2)
 
 ##### delay?
 
@@ -525,6 +543,23 @@ Why a job failed for good, passed to `onExhausted`. Never includes the payload.
 > `readonly` **type**: `TType`
 
 #### Methods
+
+##### cancel()
+
+> **cancel**(`options`): `Promise`\<`boolean`\>
+
+Cancels the pending job of this type enqueued with `dedupeKey`, such as the unban of a temp
+ban lifted early. Returns whether there was one. A job already running isn't cancelled.
+
+###### Parameters
+
+###### options
+
+[`CancelOptions`](#canceloptions)
+
+###### Returns
+
+`Promise`\<`boolean`\>
 
 ##### enqueue()
 

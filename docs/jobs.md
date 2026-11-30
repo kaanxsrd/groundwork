@@ -180,6 +180,7 @@ With rate limiting set up, `createGroundwork` registers `groundwork.rate-limit-c
 | `get(id)`, `list({ type, schedule, status, since, limit })` | Job records: status, attempts, `lastError`, `result`, timestamps. |
 | `retry(id)` | Runs a failed or cancelled job again from attempt 1. |
 | `cancel(id)` | Cancels a pending job. Running jobs can't be cancelled. |
+| `handle.cancel({ dedupeKey, tx })` | Cancels the pending job of that type enqueued with `dedupeKey`, such as the unban of a temp ban lifted early. Returns whether there was one; a running job isn't cancelled. With `tx`, only if your transaction commits. The key is free again afterwards. |
 | `prune({ completedOlderThan: "7d", failedOlderThan: "30d" })` | Deletes finished jobs, in batches. The only way groundwork removes jobs. |
 | `health()` | Per type: `pending`, `running`, `failedLast24h`, `oldestPendingAgeMs` (how long the oldest due job has waited), `lastSuccessAt`. Per schedule: next and last runs, last success, failure and error, `cron` and `timezone` (or `null`), `every` (for a cron schedule, the longest gap between two runs), and `healthy` (a success within three of those intervals). |
 

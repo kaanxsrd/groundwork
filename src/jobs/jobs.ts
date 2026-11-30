@@ -27,6 +27,7 @@ import {
 import { backoffDelayMs, ladderDelayMs } from "./backoff.ts";
 import { type CronSchedule, longestGapMs, parseCron } from "./cron.ts";
 import type {
+  CancelOptions,
   CronScheduleOptions,
   EnqueueManyItem,
   EnqueueManyOptions,
@@ -782,6 +783,35 @@ export function createJobs(options: JobsOptions): Jobs {
     });
   }
 
+  /**
+   * Cancels the pending job of this type with this dedupe key. At most one exists: the unique
+   * index allows one pending or running job per key. A running job isn't touched.
+   */
+  async function cancelByKey(handler: Handler, cancelOptions: CancelOptions): Promise<boolean> {
+    if (typeof cancelOptions !== "object" || cancelOptions === null) {
+      throw new GroundworkError("invalid_argument", "cancel needs { dedupeKey }.");
+    }
+    const { dedupeKey } = cancelOptions;
+    if (
+      typeof dedupeKey !== "string" ||
+      dedupeKey === "" ||
+      dedupeKey.length > 500 ||
+      !isStorable(dedupeKey)
+    ) {
+      throw new GroundworkError(
+        "invalid_argument",
+        "dedupeKey must be a non-empty string of at most 500 characters, without \\u0000 or a lone surrogate.",
+      );
+    }
+    const rows = rowsOf(
+      await (cancelOptions.tx ?? db).execute(sql`
+        update ${table} set status = 'cancelled', completed_at = ${now()}, updated_at = ${now()}
+        where type = ${handler.type}::text and dedupe_key = ${dedupeKey}::text and status = 'pending'
+        returning 1`),
+    );
+    return rows.length > 0;
+  }
+
   // ── Schedules ──────────────────────────────────────────────────────────────
 
   const everySchedules = () => [...schedules.values()].filter((s) => s.cron === null);
@@ -1400,6 +1430,7 @@ export function createJobs(options: JobsOptions): Jobs {
           items: readonly EnqueueManyItem<unknown>[],
           manyOptions?: EnqueueManyOptions,
         ) => enqueueMany(handler, items, manyOptions),
+        cancel: (cancelOptions: CancelOptions) => cancelByKey(handler, cancelOptions),
       } as JobHandle<string, unknown>;
     },
 
