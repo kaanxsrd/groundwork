@@ -901,13 +901,13 @@ export function createJobs(options: JobsOptions): Jobs {
         ? sql``
         : sql`,
         cron_due as (
-          select s.name, s.next_run_at::text as slot, ${sql.raw(ms("s.next_run_at"))} as slot_ms
+          select s.name, to_char(s.next_run_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as slot, ${sql.raw(ms("s.next_run_at"))} as slot_ms
           from ${schedulesTable} s, input
           where s.name in (${sql.join(
             crons.map((s) => sql`${s.name}::text`),
             sql`, `,
           )})
-            and s.next_run_at <= input.now + ${SCHEDULE_EARLY_MAX_MS}::float8 * interval '1 millisecond'
+            and s.next_run_at <= input.now
         )`;
     const [row] = rowsOf<{ enqueued: unknown; cron_due: string | null; now: unknown }>(
       await db.execute(sql`
@@ -1441,7 +1441,7 @@ export function createJobs(options: JobsOptions): Jobs {
       }
       const given = (
         typeof scheduleOptions === "object" && scheduleOptions !== null ? scheduleOptions : {}
-      ) as Partial<ScheduleOptions & CronScheduleOptions>;
+      ) as { every?: unknown; cron?: unknown; timezone?: unknown };
       if ((given.every === undefined) === (given.cron === undefined)) {
         throw new GroundworkError(
           "invalid_config",

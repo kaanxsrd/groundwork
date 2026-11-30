@@ -161,6 +161,7 @@ export interface JobHandle<TType extends string, TInput> {
 
 export interface ScheduleOptions {
   readonly every: Duration;
+  readonly cron?: never;
   /** Tries per tick. Defaults to 3. */
   readonly maxAttempts?: number | undefined;
   /** Defaults to `{ base: "5s", max: "1m" }`. */
@@ -175,6 +176,7 @@ export interface ScheduleOptions {
  */
 export interface CronScheduleOptions {
   readonly cron: string;
+  readonly every?: never;
   /**
    * The IANA time zone the slots are in, such as `"Europe/Istanbul"`. Defaults to `"UTC"`, not
    * the server's own zone, so a schedule doesn't move when the server does.
@@ -305,20 +307,14 @@ export interface Jobs {
     type: TType,
     definition: JobDefinition<TPayload>,
   ): JobHandle<TType, TPayload>;
-  /** Runs `run` every `every`, once per tick across all instances, as a job (with retries and history). */
-  schedule(
-    name: string,
-    options: ScheduleOptions,
-    run: (context: ScheduleContext) => unknown,
-  ): void;
   /**
-   * Runs `run` on each cron slot, in `timezone`, once per slot across all instances, as a job.
-   * A slot missed while nothing was running runs once when a worker is back, with `scheduledAt`
-   * the slot itself.
+   * Runs `run` every `every`, or on each cron slot in `timezone`, once per tick across all
+   * instances, as a job (with retries and history). A cron slot missed while nothing was running
+   * runs once when a worker is back, with `scheduledAt` the slot itself.
    */
   schedule(
     name: string,
-    options: CronScheduleOptions,
+    options: ScheduleOptions | CronScheduleOptions,
     run: (context: ScheduleContext) => unknown,
   ): void;
   /** Makes a schedule due now. Returns `false` if it isn't defined. */

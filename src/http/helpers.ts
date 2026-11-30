@@ -24,7 +24,7 @@ export type HttpHandler<TExtras extends object = {}> = (
 // biome-ignore lint/complexity/noBannedTypes: see HttpHandler.
 export type HttpRoute<TExtras extends object = {}> = (
   request: Request,
-  extras: TExtras,
+  extras?: TExtras,
 ) => Promise<Response>;
 
 /** The modules the helpers use: pass `gw` from `createGroundwork`, or your own modules. */

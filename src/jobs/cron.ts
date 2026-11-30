@@ -18,11 +18,17 @@ export interface CronSchedule {
   readonly timezone: string;
   /** The first run strictly after `afterMs` (epoch milliseconds). */
   next(afterMs: number): number;
+  /**
+   * The longest gap between two runs over the year from `fromMs` (or longer, until two days have
+   * runs), measured day by day: the widest spacing within a day, and from each day's last run to
+   * the next day's first. At least one minute.
+   */
+  longestGapMs(fromMs: number): number;
 }
 
 interface Field {
   readonly values: readonly number[];
-  /** Written as `*` (or `*` with a step of 1), which matters for the day rule. */
+  /** Starts with `*` (so `*` or `*\/2`), which matters for the day rule, as in Vixie cron. */
   readonly star: boolean;
 }
 
@@ -61,7 +67,6 @@ function invalid(expression: string, why: string): GroundworkError {
 
 function parseField(text: string, spec: (typeof FIELDS)[number], expression: string): Field {
   const values = new Set<number>();
-  let star = false;
   const number = (part: string): number => {
     const names = "names" in spec ? spec.names : undefined;
     const named = names?.indexOf(part.toLowerCase()) ?? -1;
@@ -90,7 +95,6 @@ function parseField(text: string, spec: (typeof FIELDS)[number], expression: str
     if (range === "*") {
       from = spec.min;
       to = spec.label === "day of week" ? 6 : spec.max;
-      if (step === 1) star = true;
     } else if (range.includes("-")) {
       const [a = "", b = "", more] = range.split("-");
       if (more !== undefined) throw invalid(expression, `"${item}" isn't a valid ${spec.label}`);
@@ -105,7 +109,7 @@ function parseField(text: string, spec: (typeof FIELDS)[number], expression: str
     for (let value = from; value <= to; value += step) values.add(value);
   }
   if (spec.label === "day of week" && values.delete(7)) values.add(0);
-  return { values: [...values].sort((a, b) => a - b), star };
+  return { values: [...values].sort((a, b) => a - b), star: text.startsWith("*") };
 }
 
 /** Local wall-clock fields of an instant in `timezone`, with a cached formatter per zone. */
@@ -164,10 +168,11 @@ function instantOf(
   minute: number,
 ): number | null {
   const asUtc = Date.UTC(year, month - 1, day, hour, minute);
-  // An offset change happens at most once in a day, so these two offsets cover both sides.
+  // The instant is within 14 hours of asUtc (UTC offsets run from -12 to +14), and an offset
+  // changes at most once in that span, so the offsets a day either side cover both sides of it.
   const candidates = new Set([
-    asUtc - offsetAt(asUtc - DAY_MS / 2, timezone),
-    asUtc - offsetAt(asUtc + DAY_MS / 2, timezone),
+    asUtc - offsetAt(asUtc - DAY_MS, timezone),
+    asUtc - offsetAt(asUtc + DAY_MS, timezone),
   ]);
   let found: number | null = null;
   for (const candidate of candidates) {
@@ -235,44 +240,81 @@ export function parseCron(expression: unknown, timezone: unknown = "UTC"): CronS
     return domSet.has(day) || dowSet.has(weekday);
   };
 
+  /** Every minute of the day that runs, as minutes since midnight, in order. */
+  const times = hours.values.flatMap((hour) => minutes.values.map((minute) => hour * 60 + minute));
+  let widestInDay = 0;
+  for (let index = 1; index < times.length; index++) {
+    widestInDay = Math.max(widestInDay, (times[index] as number) - (times[index - 1] as number));
+  }
+
+  /** The local date `offset` days after `start`'s. */
+  const dayAfter = (start: Local, offset: number) => {
+    const date = new Date(Date.UTC(start.year, start.month - 1, start.day + offset));
+    return {
+      year: date.getUTCFullYear(),
+      month: date.getUTCMonth() + 1,
+      day: date.getUTCDate(),
+    };
+  };
+
   const schedule: CronSchedule = {
     expression: trimmed,
     timezone: zone,
     next(afterMs) {
       const start = localAt(afterMs, zone);
+      // Wall-clock times on the first day more than three hours before afterMs (by its own
+      // offset) are behind it whatever a daylight-saving change does, so skip them without
+      // asking Intl. Offsets change by at most two hours.
+      const roughOffset = offsetAt(afterMs, zone);
       for (let offset = 0; offset < SEARCH_DAYS; offset++) {
-        const date = new Date(Date.UTC(start.year, start.month - 1, start.day + offset));
-        const year = date.getUTCFullYear();
-        const month = date.getUTCMonth() + 1;
-        const day = date.getUTCDate();
+        const { year, month, day } = dayAfter(start, offset);
         if (!dayMatches(year, month, day)) continue;
-        for (const hour of hours.values) {
-          // On the first day, nothing before the hour `afterMs` falls in can be next. (A
-          // repeated hour makes local time go back, so only skip whole hours that are earlier.)
-          if (offset === 0 && hour < start.hour - 1) continue;
-          for (const minute of minutes.values) {
-            const at = instantOf(zone, year, month, day, hour, minute);
-            if (at !== null && at > afterMs) return at;
+        const midnight = Date.UTC(year, month - 1, day);
+        for (const time of times) {
+          if (offset === 0 && midnight + time * MINUTE_MS - roughOffset < afterMs - 3 * 3_600_000) {
+            continue;
           }
+          const at = instantOf(zone, year, month, day, Math.floor(time / 60), time % 60);
+          if (at !== null && at > afterMs) return at;
         }
       }
       throw invalid(trimmed, "it never runs");
     },
+    longestGapMs(fromMs) {
+      const start = localAt(fromMs, zone);
+      /** The first or last run that exists on a day (a daylight-saving gap can skip some). */
+      const edge = (year: number, month: number, day: number, ordered: readonly number[]) => {
+        for (const time of ordered) {
+          const at = instantOf(zone, year, month, day, Math.floor(time / 60), time % 60);
+          if (at !== null) return at;
+        }
+        return null;
+      };
+      const reversed = [...times].reverse();
+      let longest = widestInDay * MINUTE_MS;
+      let previousLast: number | null = null;
+      let daysWithRuns = 0;
+      for (let offset = 0; offset < SEARCH_DAYS; offset++) {
+        if (offset >= 366 && daysWithRuns >= 2) break;
+        const { year, month, day } = dayAfter(start, offset);
+        if (!dayMatches(year, month, day)) continue;
+        const first = edge(year, month, day, times);
+        const last = edge(year, month, day, reversed);
+        if (first === null || last === null) continue;
+        if (previousLast !== null) longest = Math.max(longest, first - previousLast);
+        previousLast = last;
+        daysWithRuns++;
+      }
+      return Math.max(longest, MINUTE_MS);
+    },
   };
+
   // A schedule that can never run (30 February) fails here, at startup.
   schedule.next(Date.UTC(2000, 0, 1));
   return schedule;
 }
 
-/** The longest gap between two runs, over roughly the next year (at most 1,000 runs). */
+/** The longest gap between two runs, over the year from `fromMs`. See `CronSchedule.longestGapMs`. */
 export function longestGapMs(schedule: CronSchedule, fromMs: number): number {
-  let previous = schedule.next(fromMs);
-  let longest = 0;
-  for (let index = 0; index < 1_000; index++) {
-    const next = schedule.next(previous);
-    longest = Math.max(longest, next - previous);
-    previous = next;
-    if (previous - fromMs > 400 * DAY_MS) break;
-  }
-  return Math.max(longest, MINUTE_MS);
+  return schedule.longestGapMs(fromMs);
 }
