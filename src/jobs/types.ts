@@ -147,6 +147,25 @@ export interface ScheduleOptions {
   readonly timeout?: Duration | false | undefined;
 }
 
+/**
+ * A schedule on cron slots: five fields (minute, hour, day of month, month, day of week), such as
+ * `"0 9 * * 1-5"`, or `@daily`, `@weekly`, `@monthly`, `@yearly` or `@hourly`.
+ */
+export interface CronScheduleOptions {
+  readonly cron: string;
+  /**
+   * The IANA time zone the slots are in, such as `"Europe/Istanbul"`. Defaults to `"UTC"`, not
+   * the server's own zone, so a schedule doesn't move when the server does.
+   */
+  readonly timezone?: string | undefined;
+  /** Tries per tick. Defaults to 3. */
+  readonly maxAttempts?: number | undefined;
+  /** Defaults to `{ base: "5s", max: "1m" }`. */
+  readonly backoff?: BackoffOptions | undefined;
+  /** Defaults to `"5m"`. */
+  readonly timeout?: Duration | false | undefined;
+}
+
 export interface RunSummary {
   readonly claimed: number;
   readonly completed: number;
@@ -229,7 +248,12 @@ export interface JobTypeHealth {
 
 export interface ScheduleHealth {
   readonly name: string;
+  /** How far apart runs are. For a cron schedule, the longest gap between two of them. */
   readonly every: Duration;
+  /** The cron expression, or `null` for an `every` schedule. */
+  readonly cron: string | null;
+  /** The cron schedule's time zone, or `null` for an `every` schedule. */
+  readonly timezone: string | null;
   readonly nextRunAt: Date;
   readonly lastRunAt: Date | null;
   readonly lastSuccessAt: Date | null;
@@ -258,6 +282,16 @@ export interface Jobs {
   schedule(
     name: string,
     options: ScheduleOptions,
+    run: (context: ScheduleContext) => unknown,
+  ): void;
+  /**
+   * Runs `run` on each cron slot, in `timezone`, once per slot across all instances, as a job.
+   * A slot missed while nothing was running runs once when a worker is back, with `scheduledAt`
+   * the slot itself.
+   */
+  schedule(
+    name: string,
+    options: CronScheduleOptions,
     run: (context: ScheduleContext) => unknown,
   ): void;
   /** Makes a schedule due now. Returns `false` if it isn't defined. */

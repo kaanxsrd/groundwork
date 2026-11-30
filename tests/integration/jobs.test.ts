@@ -674,6 +674,8 @@ describe("operations", () => {
         {
           name: "reports.daily",
           every: "1h",
+          cron: null,
+          timezone: null,
           nextRunAt: new Date("2026-04-01T01:00:00Z"),
           lastRunAt: new Date("2026-04-01T00:00:00Z"),
           lastSuccessAt: new Date("2026-04-01T00:00:00Z"),

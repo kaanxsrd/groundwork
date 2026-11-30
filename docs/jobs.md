@@ -2,7 +2,7 @@
 
 Typed background jobs and schedules on your Postgres. Jobs live in a table in your Drizzle schema and are enqueued inside your transaction. They're claimed in batches by any number of workers, retried with jittered backoff, and recovered automatically when a worker dies. A worker can run as a long-lived process or, for serverless, as a budgeted run from cron or an HTTP request.
 
-**When to use something else:** this is a small, dependable job queue, not a workflow engine. If you need job dependencies, fan-out/fan-in, cron expressions, or tens of thousands of jobs a second, use [pg-boss](https://github.com/timgit/pg-boss) or [graphile-worker](https://worker.graphile.org).
+**When to use something else:** this is a small, dependable job queue, not a workflow engine. If you need job dependencies, fan-out/fan-in, or tens of thousands of jobs a second, use [pg-boss](https://github.com/timgit/pg-boss) or [graphile-worker](https://worker.graphile.org).
 
 ## Quickstart
 
@@ -130,16 +130,28 @@ const summary = await gw.jobs.runOnce({ budget: "10s", concurrency: 4 });
 
 ## Schedules
 
+Every so often, or on cron slots in a time zone:
+
 ```ts
 gw.jobs.schedule("security.scan", { every: "1m" }, async ({ scheduledAt }) => {
   return { scanned: await runSecurityScan() };
+});
+
+// Mondays at 00:00 in Istanbul.
+gw.jobs.schedule("staff.report", { cron: "0 0 * * 1", timezone: "Europe/Istanbul" }, async ({ scheduledAt }) => {
+  await postWeeklyReport({ weekEnding: scheduledAt });
 });
 ```
 
 - **Once per tick, cluster-wide:** a tick is claimed by moving the schedule's `next_run_at` forward with a conditional update, so of all your instances exactly one runs it.
 - **A tick runs as a job** (`schedule:<name>`), so it gets retries (3 by default), timeouts, history, `result` and health like any other job.
 - **No overlap:** a tick is skipped while the previous one is still pending or running.
-- **Timing:** a new schedule runs at once; after that, ticks keep to a grid `every` apart, so lag from polling doesn't add up. A tick is due up to `min(every / 10, 5s)` early, so a cron that calls `runOnce` on the same period never misses one by arriving a moment before the slot. If whole slots are missed because nothing ran, the next tick runs at once and the grid restarts from there; missed ticks aren't replayed. `gw.jobs.trigger(name)` makes it due now and restarts the grid. There's no cron syntax.
+- **Timing:** a new schedule runs at once; after that, ticks keep to a grid `every` apart, so lag from polling doesn't add up. A tick is due up to `min(every / 10, 5s)` early, so a cron that calls `runOnce` on the same period never misses one by arriving a moment before the slot. If whole slots are missed because nothing ran, the next tick runs at once and the grid restarts from there; missed ticks aren't replayed. `gw.jobs.trigger(name)` makes it due now and restarts the grid.
+- **Cron:** five fields (minute, hour, day of month, month, day of week) with `*`, numbers, ranges (`1-5`), lists (`1,15`), steps (`*/15`, `0-30/10`) and names (`jan`, `mon`; Sunday is 0 or 7), or `@hourly`, `@daily`, `@weekly`, `@monthly`, `@yearly`. When both day fields are restricted, a day matching either runs, as in standard cron. `timezone` is an IANA name and defaults to `"UTC"`, not the server's zone, so a schedule doesn't move when the server does.
+  - The first run is the next slot, not the moment the schedule is defined. Changing the expression or the zone moves the next run to the new next slot.
+  - A slot missed while nothing was running runs **once** when a worker is back, however many were missed. Its `scheduledAt` is the slot it missed (the earliest, if several), so a weekly report knows which week it's for, and a handler that shouldn't run late can compare it with now and return.
+  - Daylight saving: a local time that doesn't exist that day (when the clocks go forward) is skipped, and one that happens twice (when they go back) runs once, the first time.
+  - `trigger(name)` runs it now; the next run is then the next slot.
 - **History:** `gw.jobs.list({ schedule: name })` lists a schedule's runs, newest first. Each record's `schedule` is the schedule's name (`null` for enqueued jobs). To run one now and read its result, `trigger(name)`, then `runOnce()`, then `list({ schedule: name, limit: 1 })`.
 
 With rate limiting set up, `createGroundwork` registers `groundwork.rate-limit-cleanup` (hourly `gw.rateLimit.cleanup()`) for you, and with idempotency keys, `groundwork.idempotency-cleanup`. They show in `health()` and `list()` next to yours. Turn them off with `jobs: { rateLimitCleanup: false, idempotencyCleanup: false }`.
@@ -152,7 +164,7 @@ With rate limiting set up, `createGroundwork` registers `groundwork.rate-limit-c
 | `retry(id)` | Runs a failed or cancelled job again from attempt 1. |
 | `cancel(id)` | Cancels a pending job. Running jobs can't be cancelled. |
 | `prune({ completedOlderThan: "7d", failedOlderThan: "30d" })` | Deletes finished jobs, in batches. The only way groundwork removes jobs. |
-| `health()` | Per type: `pending`, `running`, `failedLast24h`, `oldestPendingAgeMs` (how long the oldest due job has waited), `lastSuccessAt`. Per schedule: next and last runs, last success, failure and error, and `healthy` (a success within three intervals). |
+| `health()` | Per type: `pending`, `running`, `failedLast24h`, `oldestPendingAgeMs` (how long the oldest due job has waited), `lastSuccessAt`. Per schedule: next and last runs, last success, failure and error, `cron` and `timezone` (or `null`), `every` (for a cron schedule, the longest gap between two runs), and `healthy` (a success within three of those intervals). |
 
 Schedule pruning yourself, for example:
 
@@ -162,7 +174,7 @@ gw.jobs.schedule("jobs.prune", { every: "1d" }, () => gw.jobs.prune({ completedO
 
 ## Drivers
 
-Every statement the worker runs (claim, renew, complete, fail, tick) is a single statement. It doesn't rely on interactive transactions, and enqueueing in a transaction uses yours. CI tests the `postgres` and `pg` drivers.
+Every statement the worker runs (claim, renew, complete, fail, tick) is a single statement. It doesn't rely on interactive transactions, and enqueueing in a transaction uses yours. CI tests the `postgres` and `pg` drivers and `Bun.SQL`.
 
 ## Replacing a hand-rolled queue
 

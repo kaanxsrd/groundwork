@@ -25,7 +25,9 @@ import {
   type JobsTable,
 } from "../schema/jobs.ts";
 import { backoffDelayMs, ladderDelayMs } from "./backoff.ts";
+import { type CronSchedule, longestGapMs, parseCron } from "./cron.ts";
 import type {
+  CronScheduleOptions,
   EnqueueManyItem,
   EnqueueManyOptions,
   EnqueueOptions,
@@ -113,9 +115,30 @@ interface Handler {
 
 interface ScheduleEntry {
   readonly name: string;
+  /** For a cron schedule, the longest gap between two runs. */
   readonly every: Duration;
   readonly everyMs: number;
   readonly maxAttempts: number;
+  /** `null` for an `every` schedule. */
+  readonly cron: CronSchedule | null;
+  /** What the schedules table's `every` column holds: the duration, or `cron:<expression>|<zone>`. */
+  readonly stored: string;
+}
+
+const CRON_PREFIX = "cron:";
+
+/** A whole number of milliseconds as the largest unit that divides it: `604800000` is `"1w"`. */
+function asDuration(ms: number): Duration {
+  for (const [unit, size] of [
+    ["w", 604_800_000],
+    ["d", 86_400_000],
+    ["h", 3_600_000],
+    ["m", 60_000],
+    ["s", 1_000],
+  ] as const) {
+    if (ms % size === 0) return `${ms / size}${unit}`;
+  }
+  return `${ms}ms`;
 }
 
 interface StoredJob {
@@ -275,6 +298,8 @@ export function createJobs(options: JobsOptions): Jobs {
 
   /** The time a statement works with: the injected clock, else Postgres's `now()`. */
   const now = (): SQL => (clock ? sql`${clock.now().toISOString()}::timestamptz` : sql`now()`);
+  /** The same time in JavaScript, for cron arithmetic. Without a clock, this process's. */
+  const nowMs = (): number => (clock ? clock.now().getTime() : Date.now());
   /**
    * The time to judge a lease by. `now()` is when the transaction began, which inside a caller's
    * long transaction can be well before the lease ran out.
@@ -741,24 +766,41 @@ export function createJobs(options: JobsOptions): Jobs {
 
   // ── Schedules ──────────────────────────────────────────────────────────────
 
-  const scheduleValues = () =>
+  const everySchedules = () => [...schedules.values()].filter((s) => s.cron === null);
+  const cronSchedules = () => [...schedules.values()].filter((s) => s.cron !== null);
+  const scheduleValues = (entries: readonly ScheduleEntry[]) =>
     sql.join(
-      [...schedules.values()].map(
+      entries.map(
         (s) =>
-          sql`(${s.name}::text, ${s.every}::text, ${s.everyMs}::float8, ${s.maxAttempts}::int)`,
+          sql`(${s.name}::text, ${s.stored}::text, ${s.everyMs}::float8, ${s.maxAttempts}::int)`,
       ),
       sql`, `,
     );
 
   async function syncSchedules(): Promise<void> {
     if (schedulesSynced || schedules.size === 0) return;
-    // New schedules are due at once; existing ones keep their next run.
+    // A new `every` schedule is due at once, and keeps its next run when its interval changes. A
+    // cron schedule's first run is its next slot, and that's worked out again when its expression
+    // or time zone changes, or when it replaces an `every` schedule of the same name.
+    const at = nowMs();
+    const rows = sql.join(
+      [...schedules.values()].map((s) => {
+        const first = s.cron === null ? null : new Date(s.cron.next(at)).toISOString();
+        return sql`(${s.name}::text, ${s.stored}::text, ${first}::timestamptz)`;
+      }),
+      sql`, `,
+    );
     await db.execute(sql`
-      insert into ${schedulesTable} (name, every, next_run_at, created_at, updated_at)
-      select v.name, v.every, ${now()}, ${now()}, ${now()}
-      from (values ${scheduleValues()}) as v(name, every, every_ms, max_attempts)
-      on conflict (name) do update set every = excluded.every, updated_at = excluded.updated_at
-      where ${schedulesTable}.every is distinct from excluded.every`);
+      insert into ${schedulesTable} as s (name, every, next_run_at, created_at, updated_at)
+      select v.name, v.every, coalesce(v.first_run, ${now()}), ${now()}, ${now()}
+      from (values ${rows}) as v(name, every, first_run)
+      on conflict (name) do update set every = excluded.every, updated_at = excluded.updated_at,
+        next_run_at = case
+          when excluded.every like ${`${CRON_PREFIX}%`} or s.every like ${`${CRON_PREFIX}%`}
+            then excluded.next_run_at
+          else s.next_run_at
+        end
+      where s.every is distinct from excluded.every`);
     schedulesSynced = true;
   }
 
@@ -775,10 +817,15 @@ export function createJobs(options: JobsOptions): Jobs {
   async function tickSchedules(): Promise<number> {
     if (schedules.size === 0) return 0;
     await syncSchedules();
-    const [row] = rowsOf<{ enqueued: unknown }>(
-      await db.execute(sql`
-        with input as materialized (select ${now()} as now),
-        v (name, every, every_ms, max_attempts) as (values ${scheduleValues()}),
+    const every = everySchedules();
+    const crons = cronSchedules();
+    // `every` schedules tick in this statement. Cron schedules' next slot needs JavaScript, so
+    // this only finds the due ones, and tickCrons claims them.
+    const everyTick =
+      every.length === 0
+        ? sql``
+        : sql`,
+        v (name, every, every_ms, max_attempts) as (values ${scheduleValues(every)}),
         due as (
           update ${schedulesTable} as s
           set next_run_at = case
@@ -796,6 +843,79 @@ export function createJobs(options: JobsOptions): Jobs {
           insert into ${table} (type, payload, max_attempts, run_at, dedupe_key, created_at, updated_at)
           select ${SCHEDULE_PREFIX} || due.name,
             jsonb_build_object('scheduledAt', to_char(input.now at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')),
+            due.max_attempts, input.now, 'tick', input.now, input.now
+          from due, input
+          on conflict (type, dedupe_key) where dedupe_key is not null and status in ('pending', 'running') do nothing
+          returning 1
+        )`;
+    const cronDue =
+      crons.length === 0
+        ? sql``
+        : sql`,
+        cron_due as (
+          select s.name, s.next_run_at::text as slot, ${sql.raw(ms("s.next_run_at"))} as slot_ms
+          from ${schedulesTable} s, input
+          where s.name in (${sql.join(
+            crons.map((s) => sql`${s.name}::text`),
+            sql`, `,
+          )})
+            and s.next_run_at <= input.now + ${SCHEDULE_EARLY_MAX_MS}::float8 * interval '1 millisecond'
+        )`;
+    const [row] = rowsOf<{ enqueued: unknown; cron_due: string | null; now: unknown }>(
+      await db.execute(sql`
+        with input as materialized (select ${now()} as now)${everyTick}${cronDue}
+        select ${every.length === 0 ? sql`0` : sql`(select count(*) from enqueued)`}::int as enqueued,
+          ${
+            crons.length === 0
+              ? sql`null::text`
+              : sql`(select coalesce(json_agg(json_build_object('name', name, 'slot', slot, 'slot_ms', slot_ms)), '[]'::json)::text from cron_due)`
+          } as cron_due,
+          ${sql.raw(ms("input.now"))} as now
+        from input`),
+    );
+    if (!row) return 0;
+    let enqueued = toNumber(row.enqueued);
+    if (row.cron_due !== null) {
+      const due = JSON.parse(row.cron_due) as { name: string; slot: string; slot_ms: number }[];
+      if (due.length > 0) enqueued += await tickCrons(due, toNumber(row.now));
+    }
+    return enqueued;
+  }
+
+  /**
+   * Claims due cron slots and enqueues their jobs, in one statement. Each claim is a
+   * compare-and-swap on the slot read a moment ago, so of several instances only one moves a
+   * schedule on. A slot missed while nothing ran is taken once, late, with `scheduledAt` the
+   * slot itself; the next run is the first slot after both now and that slot.
+   */
+  async function tickCrons(
+    due: readonly { name: string; slot: string; slot_ms: number }[],
+    dbNowMs: number,
+  ): Promise<number> {
+    const claims = due.flatMap((slot) => {
+      const entry = schedules.get(slot.name);
+      if (!entry?.cron) return [];
+      const next = entry.cron.next(Math.max(dbNowMs, toNumber(slot.slot_ms)));
+      return [
+        sql`(${slot.name}::text, ${slot.slot}::timestamptz, ${new Date(next).toISOString()}::timestamptz, ${entry.maxAttempts}::int)`,
+      ];
+    });
+    if (claims.length === 0) return 0;
+    const [row] = rowsOf<{ enqueued: unknown }>(
+      await db.execute(sql`
+        with input as materialized (select ${now()} as now),
+        v (name, slot, next_run, max_attempts) as (values ${sql.join(claims, sql`, `)}),
+        due as (
+          update ${schedulesTable} as s
+          set next_run_at = v.next_run, last_run_at = input.now, updated_at = input.now
+          from input, v
+          where s.name = v.name and s.next_run_at = v.slot
+          returning s.name, v.slot, v.max_attempts
+        ),
+        enqueued as (
+          insert into ${table} (type, payload, max_attempts, run_at, dedupe_key, created_at, updated_at)
+          select ${SCHEDULE_PREFIX} || due.name,
+            jsonb_build_object('scheduledAt', to_char(due.slot at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')),
             due.max_attempts, input.now, 'tick', input.now, input.now
           from due, input
           on conflict (type, dedupe_key) where dedupe_key is not null and status in ('pending', 'running') do nothing
@@ -1238,25 +1358,53 @@ export function createJobs(options: JobsOptions): Jobs {
       } as JobHandle<string, unknown>;
     },
 
-    schedule(name, scheduleOptions: ScheduleOptions, run) {
+    schedule(name: string, scheduleOptions: ScheduleOptions | CronScheduleOptions, run) {
       validateName(name, "schedule name");
       if (schedules.has(name)) {
         throw new GroundworkError("invalid_config", `Schedule "${name}" is already defined.`);
       }
-      if (
-        typeof scheduleOptions !== "object" ||
-        scheduleOptions === null ||
-        !isDuration(scheduleOptions.every)
-      ) {
+      const given = (
+        typeof scheduleOptions === "object" && scheduleOptions !== null ? scheduleOptions : {}
+      ) as Partial<ScheduleOptions & CronScheduleOptions>;
+      if ((given.every === undefined) === (given.cron === undefined)) {
         throw new GroundworkError(
           "invalid_config",
-          `Schedule "${name}" needs { every }, such as "1h".`,
+          `Schedule "${name}" needs either { every }, such as "1h", or { cron }, such as "0 9 * * 1-5".`,
         );
       }
-      const everyMs = parseDuration(scheduleOptions.every, {
-        label: `every of schedule "${name}"`,
-        minMs: 1_000,
-      });
+      let cron: CronSchedule | null = null;
+      let every: Duration;
+      let everyMs: number;
+      if (given.cron !== undefined) {
+        try {
+          cron = parseCron(given.cron, given.timezone ?? "UTC");
+        } catch (error) {
+          if (isGroundworkError(error)) {
+            throw new GroundworkError("invalid_config", `Schedule "${name}": ${error.message}`);
+          }
+          throw error;
+        }
+        everyMs = longestGapMs(cron, nowMs());
+        every = asDuration(everyMs);
+      } else {
+        if (given.timezone !== undefined) {
+          throw new GroundworkError(
+            "invalid_config",
+            `Schedule "${name}": timezone only applies to { cron } schedules.`,
+          );
+        }
+        if (!isDuration(given.every)) {
+          throw new GroundworkError(
+            "invalid_config",
+            `Schedule "${name}" needs { every }, such as "1h".`,
+          );
+        }
+        every = given.every;
+        everyMs = parseDuration(given.every, {
+          label: `every of schedule "${name}"`,
+          minMs: 1_000,
+        });
+      }
       const handler = addHandler(
         `${SCHEDULE_PREFIX}${name}`,
         {
@@ -1268,9 +1416,11 @@ export function createJobs(options: JobsOptions): Jobs {
       );
       schedules.set(name, {
         name,
-        every: scheduleOptions.every,
+        every,
         everyMs,
         maxAttempts: handler.maxAttempts,
+        cron,
+        stored: cron === null ? every : `${CRON_PREFIX}${cron.expression}|${cron.timezone}`,
       });
       schedulesSynced = false;
     },
@@ -1505,6 +1655,8 @@ export function createJobs(options: JobsOptions): Jobs {
         return {
           name: row.name,
           every: (entry?.every ?? row.every) as Duration,
+          cron: entry?.cron?.expression ?? null,
+          timezone: entry?.cron?.timezone ?? null,
           nextRunAt: new Date(toNumber(row.next_run_at)),
           lastRunAt: optionalDate(row.last_run_at),
           lastSuccessAt: lastSuccess,

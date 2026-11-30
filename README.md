@@ -72,7 +72,7 @@ Keys that secret scanners recognise, stored as HMACs. Rotation with a grace peri
     <td width="50%" valign="top">
 
 **[Background jobs](docs/jobs.md)**<br>
-Typed jobs enqueued in your transaction, one at a time or a thousand in one statement, and claimed in batches. Leases bring back a crashed worker's jobs, retries back off with jitter, a dedupe key can debounce, and each schedule tick is claimed once.
+Typed jobs enqueued in your transaction, one at a time or a thousand in one statement, and claimed in batches. Leases bring back a crashed worker's jobs, retries back off with jitter, a dedupe key can debounce, and schedules (every few minutes, or cron slots in a time zone) are claimed once per tick.
 
 </td>
   </tr>
