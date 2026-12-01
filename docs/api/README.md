@@ -5,6 +5,7 @@
 - [@vantedev/groundwork](@vantedev/groundwork.md)
 - [@vantedev/groundwork/api-keys](@vantedev/groundwork/api-keys.md)
 - [@vantedev/groundwork/audit](@vantedev/groundwork/audit.md)
+- [@vantedev/groundwork/bursts](@vantedev/groundwork/bursts.md)
 - [@vantedev/groundwork/counters](@vantedev/groundwork/counters.md)
 - [@vantedev/groundwork/http](@vantedev/groundwork/http.md)
 - [@vantedev/groundwork/idempotency](@vantedev/groundwork/idempotency.md)

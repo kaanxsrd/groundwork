@@ -71,6 +71,10 @@
       "types": "./dist/settings/index.d.ts",
       "default": "./dist/settings/index.js"
     },
+    "./bursts": {
+      "types": "./dist/bursts/index.d.ts",
+      "default": "./dist/bursts/index.js"
+    },
     "./testing": {
       "types": "./dist/testing/index.d.ts",
       "default": "./dist/testing/index.js"

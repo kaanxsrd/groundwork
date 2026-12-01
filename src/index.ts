@@ -31,6 +31,8 @@ import type { ApiKeyEvent, ApiKeyRateLimit, ApiKeys } from "./api-keys/types.ts"
 import { createAuditLog } from "./audit/audit-log.ts";
 import type { RedactRule } from "./audit/json.ts";
 import type { AuditLog } from "./audit/types.ts";
+import { createBursts } from "./bursts/bursts.ts";
+import type { Bursts } from "./bursts/types.ts";
 import { createCounters } from "./counters/counters.ts";
 import type { Counters } from "./counters/types.ts";
 import { createIdempotency } from "./idempotency/idempotency.ts";
@@ -52,6 +54,7 @@ import { createRateLimiter } from "./rate-limit/limiter.ts";
 import type { OnError, RateLimiter, RateLimitStore } from "./rate-limit/types.ts";
 import type { ApiKeysTable } from "./schema/api-keys.ts";
 import type { AuditLogTable } from "./schema/audit-log.ts";
+import type { BurstsTable } from "./schema/bursts.ts";
 import type { CountersTable } from "./schema/counters.ts";
 import type { IdempotencyKeysTable } from "./schema/idempotency-keys.ts";
 import type { JobSchedulesTable, JobsTable } from "./schema/jobs.ts";
@@ -96,6 +99,7 @@ export interface GroundworkOptions<
     readonly idempotencyKeys?: IdempotencyKeysTable | undefined;
     readonly counters?: CountersTable | undefined;
     readonly settings?: SettingsTable | undefined;
+    readonly bursts?: BurstsTable | undefined;
   };
   /**
    * At least 32 bytes. Changing it invalidates every API key and resets every rate limit. Reusing
@@ -186,6 +190,11 @@ export interface GroundworkOptions<
          * to `true`.
          */
         readonly countersPrune?: boolean | undefined;
+        /**
+         * Schedules `gw.bursts.cleanup()` every hour when the bursts table is set up. Defaults to
+         * `true`.
+         */
+        readonly burstsCleanup?: boolean | undefined;
       }
     | undefined;
   readonly settings?:
@@ -229,6 +238,8 @@ export interface Groundwork<
    * audit log when `audit.actions` includes `"settings.update"`.
    */
   readonly settings: Settings;
+  /** Burst detection, such as raids: trips when enough members hit a scope within a window. */
+  readonly bursts: Bursts;
 }
 
 /** Wires every module to one database, one secret, one logger and one clock. */
@@ -395,8 +406,22 @@ export function createGroundwork<
         deleted: await kept.prune(),
       }));
     }
+    if (config.burstsCleanup !== false && tables.bursts !== undefined) {
+      const detectors = getBursts();
+      created.schedule("groundwork.bursts-cleanup", { every: "1h" }, async () => ({
+        deleted: await detectors.cleanup(),
+      }));
+    }
     jobs = created;
     return created;
+  }
+
+  let bursts: Bursts | undefined;
+  function getBursts(): Bursts {
+    if (bursts) return bursts;
+    if (tables.bursts === undefined) throw missingTable("bursts", "bursts");
+    bursts = createBursts({ db, table: tables.bursts, clock });
+    return bursts;
   }
 
   let settings: Settings | undefined;
@@ -481,6 +506,9 @@ export function createGroundwork<
     },
     get settings() {
       return getSettings();
+    },
+    get bursts() {
+      return getBursts();
     },
   };
 }

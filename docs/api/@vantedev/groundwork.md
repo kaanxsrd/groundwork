@@ -349,6 +349,12 @@ actions, audit entity types and API-key scopes. A bare `Groundwork` accepts any 
 
 Also accepts groundwork's own `api_key.*` actions, which API-key changes record.
 
+##### bursts
+
+> `readonly` **bursts**: [`Bursts`](groundwork/bursts.md#bursts)
+
+Burst detection, such as raids: trips when enough members hit a scope within a window.
+
 ##### counters
 
 > `readonly` **counters**: [`Counters`](groundwork/counters.md#counters)
@@ -555,6 +561,13 @@ How long a completed response is replayed. Defaults to `"24h"`.
 
 > `readonly` `optional` **jobs?**: `object`
 
+###### burstsCleanup?
+
+> `readonly` `optional` **burstsCleanup?**: `boolean`
+
+Schedules `gw.bursts.cleanup()` every hour when the bursts table is set up. Defaults to
+`true`.
+
 ###### countersPrune?
 
 > `readonly` `optional` **countersPrune?**: `boolean`
@@ -686,6 +699,10 @@ Modules whose table is missing throw when you first use them.
 ###### auditLog?
 
 > `readonly` `optional` **auditLog?**: [`AuditLogTable`](groundwork/schema.md#auditlogtable)
+
+###### bursts?
+
+> `readonly` `optional` **bursts?**: [`BurstsTable`](groundwork/schema.md#burststable)
 
 ###### counters?
 

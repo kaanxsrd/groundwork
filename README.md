@@ -326,6 +326,7 @@ groundwork isn't for edge runtimes, databases other than Postgres, or stacks tha
 | [Idempotency keys](docs/idempotency.md) | What's stored, status codes, crashes, `run()` |
 | [Counters](docs/counters.md) | Totals per subject in time buckets, charts and leaderboards |
 | [Settings](docs/settings.md) | Per-scope settings over defaults, patches, versions, audit |
+| [Burst detection](docs/bursts.md) | Raids and other bursts of different members, one alert per trip |
 | [Next.js helpers](docs/next.md) | Route wrappers, the jobs cron route, client IPs |
 | [HTTP helpers](docs/http.md) | The same wrappers for `Bun.serve`, Deno, Hono and tRPC |
 | [Bots and backends](docs/backend.md) | Cooldowns, strikes, cron in your time zone, temp bans, duplicate events, on Bun |

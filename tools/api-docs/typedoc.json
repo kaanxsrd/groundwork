@@ -13,6 +13,7 @@
     "../../src/http/index.ts",
     "../../src/counters/index.ts",
     "../../src/settings/index.ts",
+    "../../src/bursts/index.ts",
     "../../src/testing/index.ts"
   ],
   "tsconfig": "./tsconfig.json",
