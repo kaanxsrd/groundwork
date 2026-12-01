@@ -78,7 +78,7 @@ describe("package.json", () => {
       ],
       "./next": ["createRouteHelpers", "getClientIp", "jobsRoute"],
       "./http": ["createHttpHelpers", "getClientIp", "jobsRoute"],
-      "./testing": ["createTestClock"],
+      "./testing": ["createRecordingLogger", "createTestClock"],
     };
     for (const subpath of SUBPATHS) {
       const file = subpath === "." ? "index.ts" : `${subpath.slice(2)}/index.ts`;

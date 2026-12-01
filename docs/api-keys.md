@@ -114,7 +114,7 @@ On failure the result has `reason`, `status`, `message`, `headers`, the `key` wh
 | Method | Effect |
 | --- | --- |
 | `create(input, { actor, tx })` | New key. Returns `{ key, record }`; `key` is never shown again. |
-| `get(id)`, `list({ ownerId, status, limit })` | Records, never hashes. `status` is `active`, `suspended`, `expired` or `revoked`. |
+| `get(id)`, `list({ ownerId, status, limit, after })` | Records, never hashes, newest first. `status` is `active`, `suspended`, `expired` or `revoked`. For the next page, pass the last record of this one as `after`. |
 | `update(id, patch, …)` | Name, description, scopes, owner, limits, allowlists, metadata, `expiresAt`. |
 | `rotate(id, { grace: "24h" })` | New key and prefix. The old key keeps working until the grace period ends (`"0s"`: at once). Rotating again during a grace period ends the older key's grace. |
 | `suspend(id, { for: "1h", reason })` | Blocks the key until then. `reinstate(id)` lifts it early. |

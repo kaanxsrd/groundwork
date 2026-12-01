@@ -79,9 +79,12 @@ Send the same request again to check that it replays, with `Idempotent-Replayed:
 groundwork logs what it recovers from: a rate-limit store falling back to memory, a lease it couldn't renew. Pass a logger that records, and check that it stayed empty:
 
 ```ts
-const lines: string[] = [];
-const logger = { warn: (m: string) => lines.push(m), error: (m: string) => lines.push(m) };
+import { createRecordingLogger } from "@vantedev/groundwork/testing";
+
+const logger = createRecordingLogger();
 const gw = createGroundwork({ db, tables, secret, logger });
 // …
-expect(lines).toEqual([]);
+expect(logger.lines.filter((line) => line.level === "warn" || line.level === "error")).toEqual([]);
 ```
+
+`logger.lines` holds every line with its `level`, `message` and `context`, and `logger.clear()` starts over.

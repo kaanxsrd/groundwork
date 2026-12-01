@@ -178,6 +178,11 @@ export interface ApiKeyFilter {
   readonly status?: ApiKeyStatus | readonly ApiKeyStatus[] | undefined;
   /** At most this many keys, newest first. Defaults to 1,000. */
   readonly limit?: number | undefined;
+  /**
+   * The next page: pass the last record of the previous one, `list({ ...filter, after: page.at(-1) })`.
+   * The keys after it, in the same newest-first order.
+   */
+  readonly after?: { readonly id: string; readonly createdAt: Date } | undefined;
 }
 
 export interface ApiKeys<TScope extends string = string> {

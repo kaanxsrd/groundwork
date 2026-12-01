@@ -261,8 +261,15 @@ export interface JobListFilter {
   readonly status?: JobStatus | readonly JobStatus[] | undefined;
   /** Created at or after this time. */
   readonly since?: Date | undefined;
+  /** Created before this time. */
+  readonly until?: Date | undefined;
   /** Newest first, at most this many. Defaults to 100, at most 1,000. */
   readonly limit?: number | undefined;
+  /**
+   * The next page: pass the last record of the previous one, `list({ ...filter, after: page.at(-1) })`.
+   * The jobs after it, in the same newest-first order.
+   */
+  readonly after?: { readonly id: string; readonly createdAt: Date } | undefined;
 }
 
 export interface JobTypeHealth {

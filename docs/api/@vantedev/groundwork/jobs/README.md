@@ -612,6 +612,21 @@ readonly [`EnqueueManyItem`](#enqueuemanyitem)\<`TInput`\>[]
 
 #### Properties
 
+##### after?
+
+> `readonly` `optional` **after?**: `object`
+
+The next page: pass the last record of the previous one, `list({ ...filter, after: page.at(-1) })`.
+The jobs after it, in the same newest-first order.
+
+###### createdAt
+
+> `readonly` **createdAt**: `Date`
+
+###### id
+
+> `readonly` **id**: `string`
+
 ##### limit?
 
 > `readonly` `optional` **limit?**: `number`
@@ -637,6 +652,12 @@ Created at or after this time.
 ##### type?
 
 > `readonly` `optional` **type?**: `string` \| readonly `string`[]
+
+##### until?
+
+> `readonly` `optional` **until?**: `Date`
+
+Created before this time.
 
 ***
 

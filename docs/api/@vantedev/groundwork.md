@@ -602,6 +602,12 @@ over. See "Rotating the secret" in the core-concepts docs.
 
 Defaults to `"memory"`.
 
+###### outageRetry?
+
+> `readonly` `optional` **outageRetry?**: `` `${number}ms` `` \| `` `${number}s` `` \| `` `${number}m` `` \| `` `${number}h` `` \| `` `${number}d` `` \| `` `${number}w` ``
+
+After the store fails, skip it for this long before trying again. Defaults to `"5s"`.
+
 ###### store?
 
 > `readonly` `optional` **store?**: [`RateLimitStore`](groundwork/rate-limit.md#ratelimitstore)

@@ -30,6 +30,7 @@ export {
   createRouteHelpers,
   type DefaultRouteContext,
   type RateLimitKey,
+  type RateLimitSubject,
   type RouteHandler,
   type RouteHelperModules,
   type RouteHelpers,

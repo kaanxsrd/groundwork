@@ -3,7 +3,7 @@ import type { HandleOptions, Idempotency } from "../idempotency/types.ts";
 import { GroundworkError } from "../internal/errors.ts";
 import type { RateLimitRule } from "../rate-limit/types.ts";
 import { clientIpFrom, resolveTrustProxy, type TrustProxy } from "./client-ip.ts";
-import { rateLimited, withHeaders } from "./response.ts";
+import { checkHit, rateLimited, withHeaders } from "./response.ts";
 
 /**
  * The second argument Next.js passes a route handler. Use your route's own type for typed params:
@@ -41,11 +41,20 @@ export interface WithIdempotencyOptions<TContext, TRequest extends Request>
   readonly scope: string | ((request: TRequest, context: TContext) => string | Promise<string>);
 }
 
-/** Returns a subject to limit by, or `null`/`undefined` to let this request through unlimited. */
+/**
+ * What a rate-limit key function returns: the subject to limit by, or `{ subject, cost }` when
+ * this request uses more than 1 (a batch of 20 events, say). `null` or `undefined` lets the
+ * request through unlimited.
+ */
+export type RateLimitSubject =
+  | string
+  | { readonly subject: string; readonly cost?: number | undefined };
+
+/** Returns what to limit this request by. See {@link RateLimitSubject}. */
 export type RateLimitKey<TContext, TRequest extends Request> = (
   request: TRequest,
   context: TContext,
-) => string | null | undefined | Promise<string | null | undefined>;
+) => RateLimitSubject | null | undefined | Promise<RateLimitSubject | null | undefined>;
 
 export interface RouteHelpers<TScope extends string> {
   /**
@@ -158,9 +167,9 @@ export function createRouteHelpers<TScope extends string = string>(
         );
       }
       return async (request, context) => {
-        const subject = await key(request, context);
-        if (subject === null || subject === undefined) return handler(request, context);
-        const result = await rule.check(subject);
+        const hit = await key(request, context);
+        if (hit === null || hit === undefined) return handler(request, context);
+        const result = await checkHit(rule, hit);
         if (!result.allowed) return rateLimited(result.headers, result.retryAfterMs);
         return withHeaders(await handler(request, context), result.headers);
       };

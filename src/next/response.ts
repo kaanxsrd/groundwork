@@ -1,3 +1,6 @@
+import { GroundworkError } from "../internal/errors.ts";
+import type { RateLimitResult, RateLimitRule } from "../rate-limit/types.ts";
+
 /**
  * Adds headers the handler didn't set itself. Some responses (`Response.redirect()`, a proxied
  * `fetch()`) have immutable headers; those are copied first.
@@ -20,6 +23,23 @@ export function withHeaders(
     for (const [name, value] of missing) copy.headers.set(name, value);
     return copy;
   }
+}
+
+/** Checks `rule` for what a key function returned: a subject, or `{ subject, cost }`. */
+export function checkHit(
+  rule: RateLimitRule,
+  hit: string | { readonly subject: string; readonly cost?: number | undefined },
+): Promise<RateLimitResult> {
+  if (typeof hit === "string") return rule.check(hit);
+  if (typeof hit !== "object" || typeof hit.subject !== "string") {
+    throw new GroundworkError(
+      "invalid_argument",
+      "A rate-limit key function must return a subject, { subject, cost }, or null.",
+    );
+  }
+  return hit.cost === undefined
+    ? rule.check(hit.subject)
+    : rule.check(hit.subject, { cost: hit.cost });
 }
 
 /** The JSON 429 the rate-limit wrappers send. */

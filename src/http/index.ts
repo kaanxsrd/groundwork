@@ -26,7 +26,7 @@
  */
 export { type ClientIpOptions, getClientIp, type TrustProxy } from "../next/client-ip.ts";
 export { type JobsRouteOptions, jobsRoute } from "../next/jobs-route.ts";
-export type { ApiKeyContext } from "../next/route-helpers.ts";
+export type { ApiKeyContext, RateLimitSubject } from "../next/route-helpers.ts";
 export {
   createHttpHelpers,
   type HttpHandler,

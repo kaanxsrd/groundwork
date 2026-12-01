@@ -52,6 +52,11 @@ interface CommonOptions {
   /** Options for the in-memory fallback. */
   readonly memory?: { readonly maxKeys?: number | undefined } | undefined;
   /**
+   * After the store fails, rules skip it for this long (using `onError` at once) before trying it
+   * again, so a database outage doesn't add `timeout` to every request. Defaults to `"5s"`.
+   */
+  readonly outageRetry?: Duration | undefined;
+  /**
    * Time source. By default each store uses its own clock (Postgres or Redis server time), so app
    * instances with skewed clocks still agree. Inject one in tests.
    */
@@ -122,6 +127,10 @@ export function createRateLimiter(options: RateLimiterOptions): RateLimiter {
     options.timeout === false
       ? null
       : parseDuration(options.timeout ?? "1s", { label: "timeout", minMs: 1, maxMs: MAX_TIMER_MS });
+  const outageRetryMs =
+    options.outageRetry === undefined
+      ? STORE_RETRY_MS
+      : parseDuration(options.outageRetry, { label: "outageRetry", minMs: 1, maxMs: MAX_TIMER_MS });
   const clock = options.clock;
   const fallbackClock = clock ?? systemClock;
   const logger = options.logger ?? consoleLogger;
@@ -153,7 +162,7 @@ export function createRateLimiter(options: RateLimiterOptions): RateLimiter {
 
   function markDown(error: unknown, mode: OnError): void {
     storeDown = true;
-    storeDownUntil = fallbackClock.now().getTime() + STORE_RETRY_MS;
+    storeDownUntil = fallbackClock.now().getTime() + outageRetryMs;
     once.once(
       "error",
       OUTAGE_LOG_KEY,

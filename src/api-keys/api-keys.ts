@@ -14,6 +14,7 @@ import { type GroundworkDatabase, jsonbParam, pgCode, rowsOf, toNumber } from ".
 import { type Duration, isDuration, parseDuration } from "../internal/duration.ts";
 import { GroundworkError } from "../internal/errors.ts";
 import { consoleLogger, createOnceLogger, type Logger } from "../internal/logger.ts";
+import { afterCondition, newestFirst } from "../internal/page.ts";
 import { assertTableColumns } from "../internal/table.ts";
 import { storable, storableId } from "../internal/text.ts";
 import type { RateLimiter, RateLimitResult, RateLimitRule } from "../rate-limit/types.ts";
@@ -600,13 +601,14 @@ export function createApiKeys<const TScopes extends Record<string, string>>(
               )})`,
         );
       }
+      if (filter.after !== undefined) conditions.push(afterCondition("k", filter.after));
       const where =
         conditions.length === 0 ? sql`` : sql`where ${sql.join(conditions, sql` and `)}`;
       const results = await run(
         db,
         sql`with input as materialized (select ${now()} as now)
             select ${RECORD} as record, ${sql.raw(ms("input.now"))} as now from ${table} as k, input ${where}
-            order by k.created_at desc, k.id desc limit ${limit}`,
+            order by ${newestFirst("k")} limit ${limit}`,
       );
       return results.map((result) => result.record);
     },

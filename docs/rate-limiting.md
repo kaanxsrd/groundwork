@@ -138,7 +138,7 @@ If Postgres (or Redis) throws, or doesn't answer within `timeout` (default `"1s"
 
 Set it for the whole limiter (`createGroundwork({ rateLimit: { onError } })`) or per rule (`rule({ …, onError: "deny" })`). Fail closed where abuse is worse than an outage, such as login.
 
-After a failure, the limiter skips the store for 5 seconds instead of waiting on a dead connection for every request, then tries again. The outage is **logged once** at `error` level, with the store kind and error but never a subject. Recovery is logged at `info` (or `warn`, if your logger has no `info`). Results produced by a fallback have `degraded` set, so you can count them.
+After a failure, the limiter skips the store for 5 seconds (`outageRetry`) instead of waiting on a dead connection for every request, then tries again. The outage is **logged once** at `error` level, with the store kind and error but never a subject. Recovery is logged at `info` (or `warn`, if your logger has no `info`). Results produced by a fallback have `degraded` set, so you can count them.
 
 The in-memory fallback keeps at most `memory.maxKeys` subjects (default 10,000) and forgets the least recently used first. Subjects that are being denied count as used, so a client can't escape its limit by flooding the fallback with new subjects.
 

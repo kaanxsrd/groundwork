@@ -50,6 +50,15 @@ const signups = gw.rateLimit.rule({ name: "signup:ip", limit: 5, window: "1h" })
 export const POST = withRateLimit(signups, (request) => ipSubject(clientIp(request)), handleSignup);
 ```
 
+When a request uses more than one unit, such as a batch of events, return `{ subject, cost }`:
+
+```ts
+export const POST = withRateLimit(events, async (request) => ({
+  subject: (await auth(request)).id,
+  cost: Number(request.headers.get("x-event-count") ?? 1),
+}), ingest);
+```
+
 [`ipSubject`](rate-limiting.md#limiting-by-ip-address) counts an IPv6 client's whole `/64` as one subject, so it can't dodge the limit by switching addresses. If there's no trusted proxy, `clientIp` is `null` and that example limits nothing. Behind no proxy at all, limit by something else, such as the user or API key.
 
 ## `withIdempotency(options, handler)`

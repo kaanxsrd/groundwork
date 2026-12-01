@@ -115,6 +115,8 @@ export interface GroundworkOptions<
         /** Defaults to `"1s"`. */
         readonly timeout?: Duration | false | undefined;
         readonly memory?: { readonly maxKeys?: number | undefined } | undefined;
+        /** After the store fails, skip it for this long before trying again. Defaults to `"5s"`. */
+        readonly outageRetry?: Duration | undefined;
         /** Another store, such as `redisStore()`, instead of the Postgres table. */
         readonly store?: RateLimitStore | undefined;
       }
@@ -247,6 +249,7 @@ export function createGroundwork<
       ...(config.onError === undefined ? {} : { onError: config.onError }),
       ...(config.timeout === undefined ? {} : { timeout: config.timeout }),
       ...(config.memory === undefined ? {} : { memory: config.memory }),
+      ...(config.outageRetry === undefined ? {} : { outageRetry: config.outageRetry }),
     };
     if (config.store !== undefined) {
       rateLimit = createRateLimiter({ ...common, store: config.store });

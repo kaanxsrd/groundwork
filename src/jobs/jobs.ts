@@ -15,6 +15,7 @@ import { type Duration, isDuration, MAX_TIMER_MS, parseDuration } from "../inter
 import { errorText, GroundworkError, isGroundworkError } from "../internal/errors.ts";
 import { renewEveryMs } from "../internal/lease.ts";
 import { consoleLogger, createOnceLogger, type Logger } from "../internal/logger.ts";
+import { afterCondition, newestFirst } from "../internal/page.ts";
 import { type StandardSchemaV1, validateWith } from "../internal/standard-schema.ts";
 import { assertTableColumns } from "../internal/table.ts";
 import { isStorable, storable } from "../internal/text.ts";
@@ -1584,10 +1585,17 @@ export function createJobs(options: JobsOptions): Jobs {
         }
         conditions.push(sql`j.created_at >= ${filter.since.toISOString()}::timestamptz`);
       }
+      if (filter.until !== undefined) {
+        if (!(filter.until instanceof Date) || Number.isNaN(filter.until.getTime())) {
+          throw new GroundworkError("invalid_argument", "until must be a valid Date.");
+        }
+        conditions.push(sql`j.created_at < ${filter.until.toISOString()}::timestamptz`);
+      }
+      if (filter.after !== undefined) conditions.push(afterCondition("j", filter.after));
       const where =
         conditions.length === 0 ? sql`` : sql`where ${sql.join(conditions, sql` and `)}`;
       const jobs = await selectRecords(
-        sql`select ${RECORD_WITH_PROGRESS} as record from ${table} j ${where} order by j.created_at desc, j.id desc limit ${limit}`,
+        sql`select ${RECORD_WITH_PROGRESS} as record from ${table} j ${where} order by ${newestFirst("j")} limit ${limit}`,
       );
       return jobs.map(toRecord);
     },

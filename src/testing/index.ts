@@ -6,6 +6,7 @@
 import type { Clock } from "../internal/clock.ts";
 import { type Duration, parseDuration } from "../internal/duration.ts";
 import { GroundworkError } from "../internal/errors.ts";
+import type { LogContext, Logger } from "../internal/logger.ts";
 
 /** A clock that only moves when you move it. */
 export interface TestClock extends Clock {
@@ -53,5 +54,49 @@ export function createTestClock(
       now = toTime(to);
       return new Date(now);
     },
+  };
+}
+
+/** One line a {@link RecordingLogger} kept. */
+export interface LoggedLine {
+  readonly level: "debug" | "info" | "warn" | "error";
+  readonly message: string;
+  readonly context?: LogContext | undefined;
+}
+
+/** A logger that keeps what it's given, for assertions. */
+export interface RecordingLogger extends Required<Logger> {
+  /** Every line so far, oldest first. */
+  readonly lines: readonly LoggedLine[];
+  /** Forgets the lines so far. */
+  clear(): void;
+}
+
+/**
+ * Creates a logger that records instead of printing. Pass it as `logger`, then check what
+ * groundwork said, or that it said nothing:
+ *
+ * ```ts
+ * const logger = createRecordingLogger();
+ * const gw = createGroundwork({ db, tables, secret, logger });
+ * expect(logger.lines.filter((line) => line.level === "error")).toEqual([]);
+ * ```
+ */
+export function createRecordingLogger(): RecordingLogger {
+  const lines: LoggedLine[] = [];
+  const record =
+    (level: LoggedLine["level"]) =>
+    (message: string, context?: LogContext): void => {
+      lines.push(context === undefined ? { level, message } : { level, message, context });
+    };
+  return {
+    lines,
+    clear: () => {
+      lines.length = 0;
+    },
+    debug: record("debug"),
+    info: record("info"),
+    warn: record("warn"),
+    error: record("error"),
   };
 }

@@ -177,7 +177,7 @@ With rate limiting set up, `createGroundwork` registers `groundwork.rate-limit-c
 
 | Method | Effect |
 | --- | --- |
-| `get(id)`, `list({ type, schedule, status, since, limit })` | Job records: status, attempts, `lastError`, `result`, timestamps. |
+| `get(id)`, `list({ type, schedule, status, since, until, limit, after })` | Job records, newest first: status, attempts, `lastError`, `result`, `progress`, timestamps. For the next page, pass the last record of this one as `after`: `list({ ...filter, after: page.at(-1) })`. |
 | `retry(id)` | Runs a failed or cancelled job again from attempt 1. |
 | `cancel(id)` | Cancels a pending job. Running jobs can't be cancelled. |
 | `handle.cancel({ dedupeKey, tx })` | Cancels the pending job of that type enqueued with `dedupeKey`, such as the unban of a temp ban lifted early. Returns whether there was one; a running job isn't cancelled. With `tx`, only if your transaction commits. The key is free again afterwards. |

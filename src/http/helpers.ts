@@ -2,8 +2,8 @@ import type { ApiKeys } from "../api-keys/types.ts";
 import type { HandleOptions, Idempotency } from "../idempotency/types.ts";
 import { GroundworkError } from "../internal/errors.ts";
 import { clientIpFrom, resolveTrustProxy, type TrustProxy } from "../next/client-ip.ts";
-import { rateLimited, withHeaders } from "../next/response.ts";
-import type { ApiKeyContext } from "../next/route-helpers.ts";
+import { checkHit, rateLimited, withHeaders } from "../next/response.ts";
+import type { ApiKeyContext, RateLimitSubject } from "../next/route-helpers.ts";
 import type { RateLimitRule } from "../rate-limit/types.ts";
 
 /**
@@ -70,7 +70,7 @@ export interface HttpHelpers<TScope extends string> {
     key: (
       request: Request,
       extras: TExtras,
-    ) => string | null | undefined | Promise<string | null | undefined>,
+    ) => RateLimitSubject | null | undefined | Promise<RateLimitSubject | null | undefined>,
     handler: HttpHandler<TExtras>,
   ): HttpRoute<TExtras>;
   /** Makes the handler safe to retry with an `Idempotency-Key` header. See `Idempotency.handle`. */
@@ -185,9 +185,9 @@ export function createHttpHelpers<TScope extends string = string>(
       }
       return async (request, extras) => {
         const passed = plainExtras(extras) as never;
-        const subject = await key(request, passed);
-        if (subject === null || subject === undefined) return handler(request, passed);
-        const result = await rule.check(subject);
+        const hit = await key(request, passed);
+        if (hit === null || hit === undefined) return handler(request, passed);
+        const result = await checkHit(rule, hit);
         if (!result.allowed) return rateLimited(result.headers, result.retryAfterMs);
         return withHeaders(await handler(request, passed), result.headers);
       };

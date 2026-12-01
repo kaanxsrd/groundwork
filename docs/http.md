@@ -32,7 +32,7 @@ const createReminder = withApiKey(
 | Wrapper | Does |
 | --- | --- |
 | `withApiKey(scopes, handler)` | Verifies the key against every scope in `scopes`. A failure gets `verify`'s JSON 401, 403 or 429; the key reaches the handler as `extras.apiKey`, and its rate-limit headers go on the response. |
-| `withRateLimit(rule, key, handler)` | Checks `rule` for the subject `key(request, extras)` returns; `null` lets the request through. Over the limit: a JSON 429 with `Retry-After` and `RateLimit` headers. |
+| `withRateLimit(rule, key, handler)` | Checks `rule` for the subject `key(request, extras)` returns, or `{ subject, cost }` for a request that uses more than one unit; `null` lets the request through. Over the limit: a JSON 429 with `Retry-After` and `RateLimit` headers. |
 | `withIdempotency({ scope, ttl, required }, handler)` | Makes the handler safe to retry with an `Idempotency-Key` header, as [`idempotency.handle`](idempotency.md) does. |
 | `clientIp(request)` | The client's IP from the header `trustProxy` names, or `null`. API-key IP allowlists use it. |
 

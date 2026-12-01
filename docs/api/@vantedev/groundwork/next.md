@@ -341,9 +341,9 @@ How long a completed response is replayed. Defaults to the module's `ttl`.
 
 ### RateLimitKey
 
-> **RateLimitKey**\<`TContext`, `TRequest`\> = (`request`, `context`) => `string` \| `null` \| `undefined` \| `Promise`\<`string` \| `null` \| `undefined`\>
+> **RateLimitKey**\<`TContext`, `TRequest`\> = (`request`, `context`) => [`RateLimitSubject`](#ratelimitsubject) \| `null` \| `undefined` \| `Promise`\<[`RateLimitSubject`](#ratelimitsubject) \| `null` \| `undefined`\>
 
-Returns a subject to limit by, or `null`/`undefined` to let this request through unlimited.
+Returns what to limit this request by. See [RateLimitSubject](#ratelimitsubject).
 
 #### Type Parameters
 
@@ -367,7 +367,17 @@ Returns a subject to limit by, or `null`/`undefined` to let this request through
 
 #### Returns
 
-`string` \| `null` \| `undefined` \| `Promise`\<`string` \| `null` \| `undefined`\>
+[`RateLimitSubject`](#ratelimitsubject) \| `null` \| `undefined` \| `Promise`\<[`RateLimitSubject`](#ratelimitsubject) \| `null` \| `undefined`\>
+
+***
+
+### RateLimitSubject
+
+> **RateLimitSubject** = `string` \| \{ `cost?`: `number`; `subject`: `string`; \}
+
+What a rate-limit key function returns: the subject to limit by, or `{ subject, cost }` when
+this request uses more than 1 (a batch of 20 events, say). `null` or `undefined` lets the
+request through unlimited.
 
 ***
 

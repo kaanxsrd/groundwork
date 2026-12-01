@@ -172,7 +172,7 @@ rate-limit headers are added to the handler's response.
 
 ###### key
 
-(`request`, `extras`) => `string` \| `Promise`\<`string` \| `null` \| `undefined`\> \| `null` \| `undefined`
+(`request`, `extras`) => [`RateLimitSubject`](next.md#ratelimitsubject) \| `Promise`\<RateLimitSubject \| null \| undefined\> \| `null` \| `undefined`
 
 ###### handler
 
@@ -380,6 +380,12 @@ Re-exports [jobsRoute](next.md#jobsroute)
 ### JobsRouteOptions
 
 Re-exports [JobsRouteOptions](next.md#jobsrouteoptions)
+
+***
+
+### RateLimitSubject
+
+Re-exports [RateLimitSubject](next.md#ratelimitsubject)
 
 ***
 

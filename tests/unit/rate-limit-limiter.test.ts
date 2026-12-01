@@ -35,7 +35,7 @@ function controllableStore(clock: ReturnType<typeof createTestClock>) {
 
 function setup(
   rule: RuleOptions = { name: "r", limit: 3, window: "1m" },
-  extra: { timeout?: "50ms" | false } = {},
+  extra: { timeout?: "50ms" | false; outageRetry?: "30s" | "0s" } = {},
 ) {
   const clock = createTestClock(T0);
   const logger = recordingLogger();
@@ -110,6 +110,20 @@ describe("store outages", () => {
     expect(first.headers["Retry-After"]).toBe("5");
     clock.advance(4_500);
     expect((await rule.check("x")).retryAfterMs).toBe(1_000);
+  });
+
+  test("outageRetry sets how long a failed store is skipped", async () => {
+    const { clock, state, rule } = setup(undefined, { outageRetry: "30s" });
+    state.mode = "fail";
+    await rule.check("a");
+    state.mode = "ok";
+    clock.advance(STORE_RETRY_MS);
+    await rule.check("b");
+    expect(state.calls).toBe(1); // 5s, the default, isn't enough any more
+    clock.advance(30_000 - STORE_RETRY_MS);
+    expect(await rule.check("c")).toMatchObject({ degraded: false });
+    expect(state.calls).toBe(2);
+    expect(() => setup(undefined, { outageRetry: "0s" })).toThrow();
   });
 
   test("a store that hangs times out into the fallback", async () => {

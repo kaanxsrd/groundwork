@@ -23,6 +23,21 @@ if (!auth.ok) return auth.response;
 
 #### Properties
 
+##### after?
+
+> `readonly` `optional` **after?**: `object`
+
+The next page: pass the last record of the previous one, `list({ ...filter, after: page.at(-1) })`.
+The keys after it, in the same newest-first order.
+
+###### createdAt
+
+> `readonly` **createdAt**: `Date`
+
+###### id
+
+> `readonly` **id**: `string`
+
 ##### limit?
 
 > `readonly` `optional` **limit?**: `number`

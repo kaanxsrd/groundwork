@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { createTestClock } from "../../src/testing/index.ts";
+import { createRecordingLogger, createTestClock } from "../../src/testing/index.ts";
 
 describe("createTestClock", () => {
   test("starts at a fixed time and only moves when told to", () => {
@@ -24,5 +24,23 @@ describe("createTestClock", () => {
     expect(() => clock.advance("soon" as never)).toThrow(/Invalid advance/);
     expect(() => clock.set("not a date")).toThrow(/Invalid time/);
     expect(() => createTestClock("nope")).toThrow(/Invalid time/);
+  });
+});
+
+describe("createRecordingLogger", () => {
+  test("keeps every line with its level and context, and clears", () => {
+    const logger = createRecordingLogger();
+    logger.warn("store down", { store: "postgres" });
+    logger.error("job failed");
+    logger.debug("ignored by consoleLogger, kept here");
+    logger.info("back");
+    expect(logger.lines).toEqual([
+      { level: "warn", message: "store down", context: { store: "postgres" } },
+      { level: "error", message: "job failed" },
+      { level: "debug", message: "ignored by consoleLogger, kept here" },
+      { level: "info", message: "back" },
+    ]);
+    logger.clear();
+    expect(logger.lines).toEqual([]);
   });
 });
