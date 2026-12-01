@@ -12,4 +12,4 @@ gw.jobs.define("roles.rebuild", {
 });
 ```
 
-**The jobs table has a new nullable column, `progress`.** Run `npx drizzle-kit generate` (or `push`) and apply it before you use `progress()`. Everything else works without it, so you can deploy first: `get()` and `list()` report `progress: null`, and only `progress()` throws an `invalid_config` error that says to migrate.
+**The jobs table has a new nullable column, `progress`.** Run `npx drizzle-kit generate` (or `push`) and apply it. groundwork itself keeps working before you do, so you can deploy first: `get()` and `list()` report `progress: null`, and only `progress()` throws an `invalid_config` error that says to migrate. Your own Drizzle queries on the jobs table, such as `db.select().from(jobs)`, name every column, so they fail until it's applied.

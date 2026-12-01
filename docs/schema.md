@@ -108,7 +108,7 @@ One row per job. See [background jobs](jobs.md).
 | `status` | `text` (check constraint) | `pending`, `running`, `completed`, `failed` or `cancelled`. Not an enum, so nothing extra has to be exported for drizzle-kit. |
 | `priority`, `attempts`, `max_attempts` | `integer` | `attempts` counts the tries so far; a replace or `retry` starts it again. A job that gave up its key to a replace has it set to `max_attempts`, and one whose worker stopped on the last try is one over. |
 | `claims` | `integer` | Every claim, never reset. It fences out workers that lost their lease: only the latest claim can finish the job. |
-| `progress` | `jsonb` | What the handler last reported with `context.progress()`, as `{ claim, value }`, so a retry's progress starts empty. Added in 1.1.0; only `progress()` needs it. |
+| `progress` | `jsonb` | What the handler last reported with `context.progress()`, as `{ claim, value }`, so a retry's progress starts empty. Added in 1.1.0; of groundwork's own calls, only `progress()` needs it, but your own queries that select the whole table do too. |
 | `run_at` | `timestamptz` | When it's due. While running: when its lease ends, so a dead worker's job becomes due again by itself. |
 | `locked_until`, `locked_by` | | The current lease and its worker. |
 | `dedupe_key` | `text` | Unique per type while pending or running. |

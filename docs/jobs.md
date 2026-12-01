@@ -81,7 +81,7 @@ const rebuild = gw.jobs.define("roles.rebuild", {
 });
 ```
 
-`progress` needs the `progress` column, which 1.1.0 added to `gw_jobs`. Everything else works before you apply that migration: `get()` and `list()` report `progress: null`, and only `context.progress()` throws, with an `invalid_config` error that says to migrate.
+`progress` needs the `progress` column, which 1.1.0 added to `gw_jobs`. groundwork keeps working before you apply that migration: `get()` and `list()` report `progress: null`, and only `context.progress()` throws, with an `invalid_config` error that says to migrate. Your own Drizzle queries on the jobs table, such as `db.select().from(jobs)`, name every column, so they fail until it's applied.
 
 **Payloads are stored as JSON.** Dates become ISO strings and bigints become strings. Use `z.coerce.date()` (or your library's equivalent) when a payload carries dates. A stored payload that fails the schema (written by an older release, say) fails at once without retrying, since it never would pass. The same goes for a schema whose `validate` throws, so keep it pure: no database or network calls that can fail for a passing reason.
 
@@ -165,7 +165,7 @@ gw.jobs.schedule("staff.report", { cron: "0 0 * * 1", timezone: "Europe/Istanbul
 - **No overlap:** a tick is skipped while the previous one is still pending or running.
 - **Timing:** a new schedule runs at once; after that, ticks keep to a grid `every` apart, so lag from polling doesn't add up. A tick is due up to `min(every / 10, 5s)` early, so a cron that calls `runOnce` on the same period never misses one by arriving a moment before the slot. If whole slots are missed because nothing ran, the next tick runs at once and the grid restarts from there; missed ticks aren't replayed. `gw.jobs.trigger(name)` makes it due now and restarts the grid.
 - **Cron:** five fields (minute, hour, day of month, month, day of week) with `*`, numbers, ranges (`1-5`), lists (`1,15`), steps (`*/15`, `0-30/10`) and names (`jan`, `mon`; Sunday is 0 or 7), or `@hourly`, `@daily`, `@weekly`, `@monthly`, `@yearly`. When both day fields are restricted, a day matching either runs, as in standard cron. `timezone` is an IANA name and defaults to `"UTC"`, not the server's zone, so a schedule doesn't move when the server does.
-  - The first run is the next slot, not the moment the schedule is defined. Changing the expression or the zone moves the next run to the new next slot.
+  - A slot never runs before its time: unlike an `every` tick, it isn't due early, so a worker polling a moment before midnight leaves a midnight slot to its next poll. The first run is the next slot, not the moment the schedule is defined. Changing the expression or the zone moves the next run to the new next slot.
   - A slot missed while nothing was running runs **once** when a worker is back, however many were missed. Its `scheduledAt` is the slot it missed (the earliest, if several), so a weekly report knows which week it's for, and a handler that shouldn't run late can compare it with now and return.
   - Daylight saving: a local time that doesn't exist that day (when the clocks go forward) is skipped, and one that happens twice (when they go back) runs once, the first time.
   - `trigger(name)` runs it now; the next run is then the next slot.

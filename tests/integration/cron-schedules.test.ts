@@ -4,7 +4,7 @@ import { isGroundworkError } from "../../src/internal/errors.ts";
 import { createJobs, type JobsOptions } from "../../src/jobs/index.ts";
 import { createTestClock, type TestClock } from "../../src/testing/index.ts";
 import { jobSchedules, jobs as jobsTable } from "../fixtures/schema.ts";
-import { type TestConnection, useTestDatabase } from "../support/database.ts";
+import { createTestDatabase, type TestConnection, useTestDatabase } from "../support/database.ts";
 import { recordingLogger, unique } from "../support/rate-limit-conformance.ts";
 
 const database = useTestDatabase();
@@ -175,6 +175,48 @@ describe("cron schedules", () => {
         options,
         "invalid_config",
       ]);
+    }
+  });
+
+  test("a slot never runs before its time, even when a worker polls a moment early", async () => {
+    const clock = createTestClock(WEDNESDAY);
+    const jobs = jobsOn(clock);
+    const name = unique("weekly");
+    const seen: string[] = [];
+    jobs.schedule(name, WEEKLY, (context) => {
+      seen.push(context.scheduledAt.toISOString());
+    });
+    await jobs.runOnce({ budget: "2s" });
+    clock.set(Date.parse(MONDAY) - 4_000);
+    expect(await jobs.runOnce({ budget: "2s" })).toMatchObject({ scheduled: 0, completed: 0 });
+    clock.set(Date.parse(MONDAY));
+    expect(await jobs.runOnce({ budget: "2s" })).toMatchObject({ scheduled: 1, completed: 1 });
+    expect(seen).toEqual([MONDAY]);
+  });
+
+  test("slots are claimed whatever the session's DateStyle and time zone", async () => {
+    // With a non-ISO DateStyle, timestamps as text carry a zone abbreviation, and Postgres 16
+    // reads "IST" as Israel rather than India. The claim mustn't depend on that.
+    const own = await createTestDatabase();
+    try {
+      await own.rows(sql.raw(`alter database "${own.name}" set datestyle = 'SQL, MDY'`));
+      await own.rows(sql.raw(`alter database "${own.name}" set timezone = 'Asia/Kolkata'`));
+      const fresh = own.connect({ max: 2 }); // settings apply to new sessions
+      const clock = createTestClock(WEDNESDAY);
+      const jobs = jobsOn(clock, fresh);
+      const name = unique("hourly");
+      const seen: string[] = [];
+      jobs.schedule(name, { cron: "0 * * * *", timezone: "Asia/Kolkata" }, (context) => {
+        seen.push(context.scheduledAt.toISOString());
+      });
+      await jobs.runOnce({ budget: "2s" });
+      clock.set(Date.parse("2026-12-02T09:30:00Z")); // 15:00 in Kolkata
+      expect(await jobs.runOnce({ budget: "2s" })).toMatchObject({ scheduled: 1 });
+      clock.set(Date.parse("2026-12-02T10:30:00Z"));
+      expect(await jobs.runOnce({ budget: "2s" })).toMatchObject({ scheduled: 1 });
+      expect(seen).toEqual(["2026-12-02T09:30:00.000Z", "2026-12-02T10:30:00.000Z"]);
+    } finally {
+      await own.close();
     }
   });
 });
