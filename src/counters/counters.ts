@@ -1,5 +1,5 @@
 import { type SQL, sql } from "drizzle-orm";
-import { type GroundworkDatabase, rowsOf, toNumber } from "../internal/db.ts";
+import { rowsOf, toNumber } from "../internal/db.ts";
 import { parseDuration } from "../internal/duration.ts";
 import { GroundworkError, isGroundworkError } from "../internal/errors.ts";
 import { assertTableColumns } from "../internal/table.ts";
