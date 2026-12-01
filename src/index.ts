@@ -63,6 +63,8 @@ import type { SettingsTable } from "./schema/settings.ts";
 import { settingsAuditEvent } from "./settings/audit.ts";
 import { createSettings } from "./settings/settings.ts";
 import type { Settings, SettingsChange } from "./settings/types.ts";
+import type { Webhooks, WebhooksOptions } from "./webhooks/types.ts";
+import { createWebhooks } from "./webhooks/webhooks.ts";
 
 export type { Clock } from "./internal/clock.ts";
 export type { PreviousSecretsSource, Secret, SecretSource } from "./internal/crypto.ts";
@@ -197,6 +199,11 @@ export interface GroundworkOptions<
         readonly burstsCleanup?: boolean | undefined;
       }
     | undefined;
+  /**
+   * Signed outbound webhooks, delivered by the jobs module's workers. Configuring them defines
+   * the `groundwork.webhook` job type on every instance, so any worker can deliver.
+   */
+  readonly webhooks?: Omit<WebhooksOptions, "jobs" | "clock" | "logger"> | undefined;
   readonly settings?:
     | {
         /**
@@ -240,6 +247,8 @@ export interface Groundwork<
   readonly settings: Settings;
   /** Burst detection, such as raids: trips when enough members hit a scope within a window. */
   readonly bursts: Bursts;
+  /** Signed outbound webhooks, queued as jobs and retried with backoff. Needs `webhooks` options. */
+  readonly webhooks: Webhooks;
 }
 
 /** Wires every module to one database, one secret, one logger and one clock. */
@@ -412,8 +421,25 @@ export function createGroundwork<
         deleted: await detectors.cleanup(),
       }));
     }
+    if (options.webhooks !== undefined) {
+      webhooks = createWebhooks({ ...options.webhooks, jobs: created, clock, logger });
+    }
     jobs = created;
     return created;
+  }
+
+  let webhooks: Webhooks | undefined;
+  function getWebhooks(): Webhooks {
+    if (webhooks) return webhooks;
+    if (options.webhooks === undefined) {
+      throw new GroundworkError(
+        "invalid_config",
+        "gw.webhooks needs resolve: createGroundwork({ webhooks: { resolve: (endpointId) => ({ url, secret }) } }).",
+      );
+    }
+    // Creating the jobs creates the webhooks with them.
+    getJobs();
+    return webhooks as unknown as Webhooks;
   }
 
   let bursts: Bursts | undefined;
@@ -509,6 +535,9 @@ export function createGroundwork<
     },
     get bursts() {
       return getBursts();
+    },
+    get webhooks() {
+      return getWebhooks();
     },
   };
 }

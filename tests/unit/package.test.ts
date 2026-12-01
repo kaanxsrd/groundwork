@@ -27,6 +27,7 @@ const SUBPATHS = [
   "./counters",
   "./settings",
   "./bursts",
+  "./webhooks",
   "./testing",
 ];
 
@@ -84,6 +85,7 @@ describe("package.json", () => {
       "./counters": ["createCounters"],
       "./settings": ["SETTINGS_AUDIT_ACTIONS", "createSettings", "settingsAuditEvent"],
       "./bursts": ["createBursts"],
+      "./webhooks": ["createWebhooks", "generateWebhookSecret", "signWebhook", "verifyWebhook"],
       "./testing": ["createRecordingLogger", "createTestClock"],
     };
     for (const subpath of SUBPATHS) {

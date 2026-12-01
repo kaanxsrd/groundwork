@@ -14,6 +14,7 @@
     "../../src/counters/index.ts",
     "../../src/settings/index.ts",
     "../../src/bursts/index.ts",
+    "../../src/webhooks/index.ts",
     "../../src/testing/index.ts"
   ],
   "tsconfig": "./tsconfig.json",

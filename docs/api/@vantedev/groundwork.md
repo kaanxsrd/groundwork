@@ -380,6 +380,12 @@ Counters per subject in time buckets, with series and leaderboards.
 Settings per scope over defaults, changed by merging patches. Changes are recorded in the
 audit log when `audit.actions` includes `"settings.update"`.
 
+##### webhooks
+
+> `readonly` **webhooks**: [`Webhooks`](groundwork/webhooks.md#webhooks)
+
+Signed outbound webhooks, queued as jobs and retried with backoff. Needs `webhooks` options.
+
 ***
 
 ### GroundworkDatabase
@@ -727,6 +733,13 @@ Modules whose table is missing throw when you first use them.
 ###### settings?
 
 > `readonly` `optional` **settings?**: [`SettingsTable`](groundwork/schema.md#settingstable)
+
+##### webhooks?
+
+> `readonly` `optional` **webhooks?**: `Omit`\<[`WebhooksOptions`](groundwork/webhooks.md#webhooksoptions), `"clock"` \| `"jobs"` \| `"logger"`\>
+
+Signed outbound webhooks, delivered by the jobs module's workers. Configuring them defines
+the `groundwork.webhook` job type on every instance, so any worker can deliver.
 
 ***
 
