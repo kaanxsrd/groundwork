@@ -128,6 +128,8 @@ npx drizzle-kit generate
 npx drizzle-kit migrate
 ```
 
+Export only the tables you use. `counters`, `settings` and `bursts` come from the same call when you add [counters](docs/counters.md), [settings](docs/settings.md) or [burst detection](docs/bursts.md). If your schema already has an export with one of those names, rename groundwork's (`const { settings: gwSettings } = groundworkTables()`) and pass `tables: { ...tables, settings: gwSettings }`.
+
 **2. Create one instance** with your own names. Audit actions, API-key scopes and job payloads are typed from here on.
 
 ```ts filename="lib/groundwork.ts"
