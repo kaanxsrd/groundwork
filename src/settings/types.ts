@@ -24,7 +24,7 @@ export interface SettingsChange {
   readonly before: unknown;
   /** The settings after it, defaults included. */
   readonly after: unknown;
-  /** The new version; 0 after a reset. */
+  /** The settings' version after the change. A reset counts as a change. */
   readonly version: number;
   readonly actor: AuditActor;
   /** The transaction the change ran in, if any. Record related writes in it. */
@@ -90,7 +90,10 @@ export interface SettingsHandle<T> {
   patch(scope: string, patch: SettingsPatch<T>, options?: SettingsWriteOptions): Promise<T>;
   /** Replaces the stored settings with `value` and returns the result. */
   set(scope: string, value: T, options?: SettingsWriteOptions): Promise<T>;
-  /** Deletes the stored settings, so the defaults apply. Returns whether there were any. */
+  /**
+   * Clears the stored settings, so the defaults apply, and counts as a change: the version goes up.
+   * Returns whether anything was stored.
+   */
   reset(scope: string, options?: Omit<SettingsWriteOptions, "version">): Promise<boolean>;
   /** Drops this process's cached copy of one scope, or of all of them. */
   invalidate(scope?: string): void;

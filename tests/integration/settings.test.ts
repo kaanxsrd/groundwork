@@ -190,6 +190,92 @@ describe("settings", () => {
     ]);
   });
 
+  test("a version from before a reset is stale after it", async () => {
+    const flags = settingsWith().define(unique("flags"), { defaults: { mode: "a" } });
+    await flags.patch("s", { mode: "x" });
+    const { version } = await flags.record("s"); // a form opened now
+    expect(await flags.reset("s")).toBe(true);
+    await flags.patch("s", { mode: "b" }); // someone else's change after the reset
+    expect(await codeOf(() => flags.set("s", { mode: "c" }, { version }))).toBe("conflict");
+    expect(await flags.get("s")).toEqual({ mode: "b" });
+    expect((await flags.record("s")).version).toBe(version + 2);
+    // A reset of settings already at their defaults changes nothing.
+    await flags.reset("s");
+    expect(await flags.reset("s")).toBe(false);
+  });
+
+  test("results never share objects with the defaults, the cache or each other", async () => {
+    const plain = settingsWith().define(unique("plain"), {
+      defaults: { modRoles: [] as string[], welcome: { enabled: false } },
+    });
+    (await plain.get("a")).modRoles.push("role-of-a");
+    (await plain.get("a")).welcome.enabled = true;
+    expect(await plain.get("b")).toEqual({ modRoles: [], welcome: { enabled: false } });
+
+    const cached = settingsWith().define(unique("cached"), {
+      schema: GuildSettings,
+      defaults: DEFAULTS,
+      cache: "1m",
+    });
+    await cached.patch("g", { modRoles: ["x"] });
+    (await cached.get("g")).modRoles.push("not stored");
+    expect((await cached.get("g")).modRoles).toEqual(["x"]);
+  });
+
+  test("a read that started before a change or an invalidate doesn't cache what it read", async () => {
+    let hold: Promise<void> | null = null;
+    let release = () => {};
+    const slow = {
+      async execute(query: Parameters<typeof database.current.db.execute>[0]) {
+        // The call that starts first is the one held, after its query ran.
+        const waiting = hold;
+        hold = null;
+        const result = await database.current.db.execute(query);
+        if (waiting) await waiting;
+        return result;
+      },
+    };
+    const holdNextRead = () => {
+      hold = new Promise((resolve) => {
+        release = resolve;
+      });
+    };
+    const namespace = unique("raced");
+    const settings = createSettings({ db: slow, table: settingsTable });
+    const guild = settings.define(namespace, { defaults: { prefix: "!" }, cache: "1m" });
+
+    holdNextRead();
+    const early = guild.get("g"); // reads "!", then waits
+    await guild.patch("g", { prefix: "?" });
+    release();
+    expect(await early).toEqual({ prefix: "!" });
+    expect(await guild.get("g")).toEqual({ prefix: "?" });
+
+    const elsewhere = settingsWith().define(namespace, { defaults: { prefix: "!" } });
+    guild.invalidate();
+    holdNextRead();
+    const before = guild.get("g"); // reads "?", then waits
+    await elsewhere.patch("g", { prefix: "$" });
+    guild.invalidate("g"); // the other process told us
+    release();
+    expect(await before).toEqual({ prefix: "?" });
+    expect(await guild.get("g")).toEqual({ prefix: "$" });
+  });
+
+  test("an actor the audit log would refuse is refused before anything is stored", async () => {
+    const guild = settingsWith().define(unique("actor"), { defaults: { prefix: "!" } });
+    for (const actor of [
+      { type: "" },
+      { type: "user", id: "a\u0000b" },
+      { type: "user", id: {} },
+    ]) {
+      expect(await codeOf(() => guild.patch("g", { prefix: "?" }, { actor: actor as never }))).toBe(
+        "invalid_argument",
+      );
+    }
+    expect((await guild.record("g")).version).toBe(0);
+  });
+
   test("bad definitions and arguments are refused", async () => {
     const settings = settingsWith();
     const namespace = unique("dup");
@@ -259,5 +345,14 @@ describe("gw.settings and the audit log", () => {
       audit: { actions: ["settings.update"], entityTypes: ["post"] },
     });
     expect(await codeOf(() => strict.settings)).toBe("invalid_config");
+
+    // Declaring the action without the audit table is a configuration error, not silence.
+    const tableless = createGroundwork({
+      db: database.current.db,
+      tables: { settings: settingsTable },
+      secret: TEST_SECRET,
+      audit: { actions: ["settings.update"] },
+    });
+    expect(await codeOf(() => tableless.settings)).toBe("invalid_config");
   });
 });

@@ -29,7 +29,7 @@ Export the `settings` table from your schema (`const { settings } = groundworkTa
 
 - **`defaults`**: what every scope starts with. Defaults aren't stored, so changing one applies to every scope that never set that field.
 - **`schema`**: any [Standard Schema](https://standardschema.dev) (zod, valibot, arktype…). Every value `get()` returns and every change is checked against it, and its output type is the settings' type. Without one, the type comes from `defaults`.
-- **`cache`**: keeps each process's copy for this long, so reading settings on every message doesn't query each time. A change made in the same process shows at once. A change made by another process shows once the copy expires, or at once if you call `invalidate(scope)` when you hear of it (see `onChange`).
+- **`cache`**: keeps each process's copy for this long, so reading settings on every message doesn't query each time. A change made through the same instance shows at once, unless it was made in a transaction: that one shows once the copy expires after the commit, or at once if you call `invalidate(scope)` after committing. A change made by another process shows once the copy expires, or at once if you call `invalidate(scope)` when you hear of it (see `onChange`). Every read returns its own object, so changing what `get()` returned changes nothing else.
 
 ## Reading and changing
 
@@ -39,7 +39,7 @@ Export the `settings` table from your schema (`const { settings } = groundworkTa
 | `record(scope)` | `{ value, version, updatedAt, updatedBy }`. `version` is 0 when nothing was ever stored. |
 | `patch(scope, patch, options)` | Merges `patch` into the stored settings and returns the result. |
 | `set(scope, value, options)` | Replaces the stored settings and returns the result. |
-| `reset(scope, options)` | Deletes the stored settings, so the defaults apply. Returns whether there were any. |
+| `reset(scope, options)` | Clears the stored settings, so the defaults apply. It's a change like any other: the version goes up, and `onChange` hears of it. Returns whether anything was stored. |
 | `invalidate(scope?)` | Drops this process's cached copy of one scope, or all of them. |
 
 How a patch merges:
@@ -54,7 +54,7 @@ The whole result is checked against the schema before anything is stored, so an 
 Options for `patch`, `set` and `reset`:
 
 - **`actor`**: who made the change, such as `{ type: "user", id: userId }`, for `onChange` and the audit log. Defaults to `{ type: "system" }`. `record().updatedBy` keeps it as `type:id`.
-- **`tx`**: make the change in your transaction, so it only takes effect if the transaction commits. Changes made in a transaction aren't cached.
+- **`tx`**: make the change in your transaction, so it only takes effect if the transaction commits. With the audit log (below), the entry is written in the same transaction. Without `tx`, the change is stored first and recorded right after: if recording fails, the call throws although the change was stored. The actor is checked before anything is stored, so the usual reason, an actor the audit log refuses, can't cause that.
 - **`version`** (not for `reset`): only change the settings if they're still at this version from `record()`, or throw `conflict`. Use it for a dashboard form, so one admin's save doesn't overwrite what another saved after the form was opened.
 
 Without `version`, two changes to one scope at the same moment are both kept: a change reads the settings, merges, and writes only if nobody wrote in between; if somebody did, it reads again and retries, up to ten times, then throws `conflict`.
@@ -82,7 +82,7 @@ With `createGroundwork`, changes are also recorded in the audit log once you dec
 audit: { actions: ["settings.update", "settings.reset", /* your own */] },
 ```
 
-Each entry has the actor, the entity `{ type: "settings", id: "guild:<scope>" }` and the fields that changed. Leave out `"settings.reset"` to record resets as `settings.update`. If you list `audit.entityTypes`, include `"settings"`. Using `createSettings` on its own, record them with `settingsAuditEvent`:
+Each entry has the actor, the entity `{ type: "settings", id: "guild:<scope>" }` and the fields that changed. Leave out `"settings.reset"` to record resets as `settings.update`. If you list `audit.entityTypes`, include `"settings"`. Declaring the actions without passing the `auditLog` table is an `invalid_config` error when you first use `gw.settings`. Using `createSettings` on its own, record them with `settingsAuditEvent`:
 
 ```ts
 import { createSettings, settingsAuditEvent } from "@vantedev/groundwork/settings";

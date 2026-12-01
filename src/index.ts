@@ -489,8 +489,8 @@ export function createGroundwork<
     // actions (and "settings.reset" to record resets as such), in the change's transaction when
     // it had one. Opt-in, so gw.audit's types stay exactly the app's.
     const declared = new Set<string>(options.audit?.actions ?? []);
-    const auditLog =
-      declared.has("settings.update") && tables.auditLog !== undefined ? getAudit() : undefined;
+    // getAudit() throws if the auditLog table is missing: declaring the action is asking for it.
+    const auditLog = declared.has("settings.update") ? getAudit() : undefined;
     const entityTypes = options.audit?.entityTypes as readonly string[] | undefined;
     if (auditLog && entityTypes !== undefined && !entityTypes.includes("settings")) {
       throw new GroundworkError(
