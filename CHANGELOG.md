@@ -1,5 +1,53 @@
 # @vantedev/groundwork
 
+## 1.2.0
+
+### Minor Changes
+
+- 53b2ad2: **Burst detection, in `@vantedev/groundwork/bursts` and as `gw.bursts`.** A detector trips when enough different members hit a scope within a window, such as a raid of joins, and stays tripped for `hold` while the burst goes on:
+  
+  ```ts
+  const joins = gw.bursts.detector({ name: "raid.joins", threshold: 10, window: "10s", hold: "5m" });
+  const raid = await joins.hit(guildId, memberId);
+  if (raid.trippedNow) await alertModerators(guildId, raid.members);
+  if (raid.tripped) await quarantine(memberId);
+  ```
+  
+  Exactly one hit per trip gets `trippedNow`, even across processes, and hits made at the same moment can't slip under the threshold. `status()`, `reset()` and `cleanup()` complete it, and `createGroundwork` schedules the cleanup hourly as `groundwork.bursts-cleanup`. It needs the new `bursts` table: export it from your schema and generate its migration.
+- 9876fc1: **Counters and leaderboards, in `@vantedev/groundwork/counters` and as `gw.counters`.** A counter adds numbers per subject in hour, day, week or month buckets in a time zone, or in one all-time total. It answers "how much today", "the last 90 days" and "the top 10 this week" with one query each:
+  
+  ```ts
+  const earned = gw.counters.counter({ name: "economy.earned", period: "day", timezone: "Europe/Istanbul", keep: "100d" });
+  await earned.add(`guild:${guildId}:user:${userId}`, 250); // returns the day's new total
+  const board = await earned.top({ prefix: `guild:${guildId}:`, from: weekStart, limit: 10 });
+  ```
+  
+  `series()` fills empty buckets with 0, for charts. `add()` returns the bucket's new total in the same statement, for caps. `keep` and `prune()` delete old buckets, and `createGroundwork` schedules the prune hourly as `groundwork.counters-prune`. It needs the new `counters` table: export it from your schema and generate its migration.
+- 0f0ecf8: **Settings per scope, in `@vantedev/groundwork/settings` and as `gw.settings`.** Define a namespace with defaults and a Standard Schema, then read and patch the settings of a guild, a user or a team:
+  
+  ```ts
+  const guildSettings = gw.settings.define("guild", { schema: GuildSettings, defaults: { prefix: "!", modRoles: [] }, cache: "30s" });
+  await guildSettings.patch(guildId, { prefix: "?" }, { actor: { type: "user", id: userId } });
+  const { prefix } = await guildSettings.get(guildId);
+  ```
+  
+  Patches deep-merge (arrays are replaced, `null` brings back the default), the result is checked against the schema before it's stored, and concurrent changes to one scope are retried rather than lost. `version` rejects a stale form save with `conflict`. `onChange` sees every change with its before and after, and `createGroundwork` records them in the audit log once `audit.actions` includes `"settings.update"`. It needs the new `settings` table: export it from your schema and generate its migration.
+- 78b9e09: Smaller additions:
+  
+  - **Pages:** `jobs.list()` and `apiKeys.list()` take `after`, the last record of the previous page: `list({ ...filter, after: page.at(-1) })`. Records created in the same millisecond are neither skipped nor repeated.
+  - **`jobs.list({ until })`:** jobs created before a time, to go with `since`.
+  - **A cost from `withRateLimit`'s key function:** return `{ subject, cost }` when a request uses more than one unit, such as a batch of events. Works in `/next` and `/http`.
+  - **`outageRetry`:** how long the rate limiter skips a store that failed before trying it again (default `"5s"`), on `createRateLimiter` and `createGroundwork`'s `rateLimit`.
+  - **`createRecordingLogger()`,** from `@vantedev/groundwork/testing`: a logger that keeps every line for assertions.
+- 316960c: **Signed outbound webhooks, in `@vantedev/groundwork/webhooks` and as `gw.webhooks`.** Messages are queued as jobs (in your transaction if you like), signed the Standard Webhooks way with each endpoint's `whsec_…` secret, and retried with backoff for about a day:
+  
+  ```ts
+  const gw = createGroundwork({ db, tables, secret, webhooks: { resolve: (id) => findEndpoint(id), onFailure } });
+  await gw.webhooks.send(endpointId, { type: "order.paid", data: { orderId } }, { tx });
+  ```
+  
+  Endpoints stay in your own table: `resolve(endpointId)` returns `{ url, secret, headers }` at delivery time. A 410 answer, a deleted endpoint or an invalid URL ends a message at once, and `onFailure` hears of every message given up on. `checkUrl` lets you refuse URLs that point into your own network, and redirects aren't followed. `verifyWebhook`, `signWebhook` and `generateWebhookSecret` cover the receiving side and work with any Standard Webhooks sender or receiver. Deliveries are jobs of type `groundwork.webhook`, so `gw.jobs.get()` and `gw.jobs.list()` show their attempts. No new table.
+
 ## 1.1.0
 
 ### Minor Changes
