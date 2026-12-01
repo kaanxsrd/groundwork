@@ -349,6 +349,12 @@ actions, audit entity types and API-key scopes. A bare `Groundwork` accepts any 
 
 Also accepts groundwork's own `api_key.*` actions, which API-key changes record.
 
+##### counters
+
+> `readonly` **counters**: [`Counters`](groundwork/counters.md#counters)
+
+Counters per subject in time buckets, with series and leaderboards.
+
 ##### idempotency
 
 > `readonly` **idempotency**: [`Idempotency`](groundwork/idempotency.md#idempotency)
@@ -542,6 +548,13 @@ How long a completed response is replayed. Defaults to `"24h"`.
 
 > `readonly` `optional` **jobs?**: `object`
 
+###### countersPrune?
+
+> `readonly` `optional` **countersPrune?**: `boolean`
+
+Schedules `gw.counters.prune()` every hour when the counters table is set up. Defaults
+to `true`.
+
 ###### idempotencyCleanup?
 
 > `readonly` `optional` **idempotencyCleanup?**: `boolean`
@@ -645,6 +658,10 @@ Modules whose table is missing throw when you first use them.
 ###### auditLog?
 
 > `readonly` `optional` **auditLog?**: [`AuditLogTable`](groundwork/schema.md#auditlogtable)
+
+###### counters?
+
+> `readonly` `optional` **counters?**: [`CountersTable`](groundwork/schema.md#counterstable)
 
 ###### idempotencyKeys?
 

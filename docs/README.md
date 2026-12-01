@@ -7,6 +7,7 @@
 - [API keys](api-keys.md): key format, scopes, verification, rotation, allowlists, per-key limits, migration from vante.app.
 - [Background jobs](jobs.md): defining and enqueueing jobs, workers, leases, retries, schedules, health.
 - [Idempotency keys](idempotency.md): safe retries for HTTP handlers, webhooks and anything else, with stored responses.
+- [Counters and leaderboards](counters.md): numbers per subject in hour, day, week or month buckets in a time zone, with series for charts and top-N leaderboards.
 - [Next.js route helpers](next.md): `withApiKey`, `withRateLimit`, `withIdempotency`, a cron route for jobs, and the client's IP.
 - [HTTP helpers for any server](http.md): the same wrappers for `Bun.serve`, Deno, Hono and tRPC.
 - [Bots and long-running backends](backend.md): cooldowns, strikes, schedules in your time zone, temp bans, debouncing, duplicate events and dashboard jobs, on Bun.

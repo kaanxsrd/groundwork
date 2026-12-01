@@ -71,6 +71,34 @@ The audit-log table, as returned by `groundworkTables()`.
 
 ***
 
+### BurstsTable
+
+> **BurstsTable**\<`TSchema`\> = `ReturnType`\<*typeof* `buildBurstsTable`\>
+
+The bursts table, as returned by `groundworkTables()`.
+
+#### Type Parameters
+
+##### TSchema
+
+`TSchema` *extends* `string` \| `undefined` = `string` \| `undefined`
+
+***
+
+### CountersTable
+
+> **CountersTable**\<`TSchema`\> = `ReturnType`\<*typeof* `buildCountersTable`\>
+
+The counters table, as returned by `groundworkTables()`.
+
+#### Type Parameters
+
+##### TSchema
+
+`TSchema` *extends* `string` \| `undefined` = `string` \| `undefined`
+
+***
+
 ### GroundworkTables
 
 > **GroundworkTables**\<`TSchema`\> = `object` & (`TSchema` *extends* `string` ? `object` : `unknown`)
@@ -93,6 +121,14 @@ Every groundwork table. Each module's table is added here as the module lands.
 
 > `readonly` **auditLog**: [`AuditLogTable`](#auditlogtable)\<`TSchema`\>
 
+##### bursts
+
+> `readonly` **bursts**: [`BurstsTable`](#burststable)\<`TSchema`\>
+
+##### counters
+
+> `readonly` **counters**: [`CountersTable`](#counterstable)\<`TSchema`\>
+
 ##### idempotencyKeys
 
 > `readonly` **idempotencyKeys**: [`IdempotencyKeysTable`](#idempotencykeystable)\<`TSchema`\>
@@ -108,6 +144,10 @@ Every groundwork table. Each module's table is added here as the module lands.
 ##### rateLimits
 
 > `readonly` **rateLimits**: [`RateLimitsTable`](#ratelimitstable)\<`TSchema`\>
+
+##### settings
+
+> `readonly` **settings**: [`SettingsTable`](#settingstable)\<`TSchema`\>
 
 ***
 
@@ -154,6 +194,20 @@ The idempotency-key table, as returned by `groundworkTables()`.
 > **RateLimitsTable**\<`TSchema`\> = `ReturnType`\<*typeof* `buildRateLimitsTable`\>
 
 The rate-limit table, as returned by `groundworkTables()`.
+
+#### Type Parameters
+
+##### TSchema
+
+`TSchema` *extends* `string` \| `undefined` = `string` \| `undefined`
+
+***
+
+### SettingsTable
+
+> **SettingsTable**\<`TSchema`\> = `ReturnType`\<*typeof* `buildSettingsTable`\>
+
+The settings table, as returned by `groundworkTables()`.
 
 #### Type Parameters
 

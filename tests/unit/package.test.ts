@@ -24,6 +24,7 @@ const SUBPATHS = [
   "./idempotency",
   "./next",
   "./http",
+  "./counters",
   "./testing",
 ];
 
@@ -78,6 +79,7 @@ describe("package.json", () => {
       ],
       "./next": ["createRouteHelpers", "getClientIp", "jobsRoute"],
       "./http": ["createHttpHelpers", "getClientIp", "jobsRoute"],
+      "./counters": ["createCounters"],
       "./testing": ["createRecordingLogger", "createTestClock"],
     };
     for (const subpath of SUBPATHS) {

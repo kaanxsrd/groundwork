@@ -1,0 +1,198 @@
+import { describe, expect, test } from "bun:test";
+import { sql } from "drizzle-orm";
+import { createCounters } from "../../src/counters/index.ts";
+import { createGroundwork } from "../../src/index.ts";
+import { isGroundworkError } from "../../src/internal/errors.ts";
+import { createTestClock, type TestClock } from "../../src/testing/index.ts";
+import { counters as countersTable, jobSchedules, jobs } from "../fixtures/schema.ts";
+import { useTestDatabase } from "../support/database.ts";
+import { recordingLogger, TEST_SECRET, unique } from "../support/rate-limit-conformance.ts";
+
+const database = useTestDatabase();
+
+function countersAt(clock: TestClock) {
+  return createCounters({ db: database.current.db, table: countersTable, clock });
+}
+
+async function codeOf(fn: () => unknown): Promise<string | undefined> {
+  try {
+    await fn();
+  } catch (error) {
+    return isGroundworkError(error) ? error.code : `not a GroundworkError: ${String(error)}`;
+  }
+  return undefined;
+}
+
+const iso = (date: Date) => date.toISOString();
+
+describe("counters", () => {
+  test("add returns the bucket's running total, and days split at local midnight", async () => {
+    // 20:30 UTC is 23:30 in Istanbul (UTC+3): the next Istanbul day starts at 21:00 UTC.
+    const clock = createTestClock("2026-12-01T20:30:00Z");
+    const earned = countersAt(clock).counter({
+      name: unique("earned"),
+      period: "day",
+      timezone: "Europe/Istanbul",
+    });
+    expect(await earned.add("u1", 100)).toBe(100);
+    expect(await earned.add("u1", 50)).toBe(150);
+    expect(await earned.add("u1", -20)).toBe(130);
+    expect(await earned.add("u2")).toBe(1);
+    clock.set("2026-12-01T21:00:00Z"); // 00:00 in Istanbul
+    expect(await earned.add("u1", 7)).toBe(7);
+    expect(await earned.get("u1")).toBe(7);
+    expect(await earned.get("u1", { at: new Date("2026-12-01T20:59:59Z") })).toBe(130);
+    expect(await earned.get("nobody")).toBe(0);
+  });
+
+  test("series has one point per bucket, zeros included, on local days across DST", async () => {
+    // Europe/Berlin moves its clocks forward on 29 March 2026, so that day is 23 hours long.
+    const clock = createTestClock("2026-03-31T10:00:00Z");
+    const visits = countersAt(clock).counter({
+      name: unique("visits"),
+      period: "day",
+      timezone: "Europe/Berlin",
+    });
+    await visits.add("page", 3, { at: new Date("2026-03-28T12:00:00Z") });
+    await visits.add("page", 5, { at: new Date("2026-03-30T12:00:00Z") });
+    await visits.add("page", 2);
+    const points = await visits.series("page", { from: new Date("2026-03-28T12:00:00Z") });
+    expect(points.map((point) => [iso(point.start), point.value])).toEqual([
+      ["2026-03-27T23:00:00.000Z", 3], // 28 March, 00:00 CET
+      ["2026-03-28T23:00:00.000Z", 0], // 29 March, 00:00 CET
+      ["2026-03-29T22:00:00.000Z", 5], // 30 March, 00:00 CEST
+      ["2026-03-30T22:00:00.000Z", 2], // 31 March
+    ]);
+    expect(await visits.total("page")).toBe(10);
+    expect(await visits.total("page", { from: new Date("2026-03-30T00:00:00Z") })).toBe(7);
+  });
+
+  test("weeks start on Monday, and months on the 1st, in the counter's zone", async () => {
+    const clock = createTestClock("2026-12-02T12:00:00Z"); // a Wednesday
+    const weekly = countersAt(clock).counter({
+      name: unique("weekly"),
+      period: "week",
+      timezone: "Europe/Istanbul",
+    });
+    await weekly.add("u", 1);
+    const [point] = await weekly.series("u", { from: new Date("2026-12-02T12:00:00Z") });
+    expect(point && iso(point.start)).toBe("2026-11-29T21:00:00.000Z"); // Monday 00:00 Istanbul
+    const monthly = countersAt(clock).counter({ name: unique("monthly"), period: "month" });
+    await monthly.add("u", 4);
+    const [month] = await monthly.series("u", {
+      from: new Date("2026-12-31T23:00:00Z"),
+      to: new Date("2026-12-31T23:00:00Z"),
+    });
+    expect(month && [iso(month.start), month.value]).toEqual(["2026-12-01T00:00:00.000Z", 4]);
+  });
+
+  test("top is a leaderboard over a range, within a prefix, highest first", async () => {
+    const clock = createTestClock("2026-12-01T12:00:00Z");
+    const name = unique("board");
+    const board = countersAt(clock).counter({ name, period: "day" });
+    await board.add("guild:1:alice", 30);
+    await board.add("guild:1:bob", 50);
+    await board.add("guild:1:carol", 30);
+    await board.add("guild:2:dave", 999);
+    await board.add("guild:1:alice", 100, { at: new Date("2026-11-20T12:00:00Z") });
+    expect(await board.top({ prefix: "guild:1:", from: new Date("2026-12-01T00:00:00Z") })).toEqual(
+      [
+        { subject: "guild:1:bob", value: 50 },
+        { subject: "guild:1:alice", value: 30 },
+        { subject: "guild:1:carol", value: 30 },
+      ],
+    );
+    expect((await board.top({ prefix: "guild:1:", limit: 1 }))[0]).toEqual({
+      subject: "guild:1:alice",
+      value: 130,
+    });
+    // A prefix is matched literally, so % and _ in it aren't wildcards.
+    expect(await board.top({ prefix: "guild:_:" })).toEqual([]);
+  });
+
+  test("an all-time counter has one bucket", async () => {
+    const clock = createTestClock("2026-12-01T12:00:00Z");
+    const wins = countersAt(clock).counter({ name: unique("wins"), period: "all" });
+    await wins.add("u", 2);
+    clock.advance("400d");
+    expect(await wins.add("u", 3)).toBe(5);
+    expect(await wins.total("u")).toBe(5);
+    expect(await wins.series("u", { from: new Date(0) })).toEqual([
+      { start: new Date(0), value: 5 },
+    ]);
+  });
+
+  test("concurrent adds are all counted, and one in a rolled-back transaction isn't", async () => {
+    const clock = createTestClock("2026-12-01T12:00:00Z");
+    const hits = countersAt(clock).counter({ name: unique("hits"), period: "hour" });
+    await Promise.all(Array.from({ length: 50 }, () => hits.add("page")));
+    expect(await hits.get("page")).toBe(50);
+    await database.current.db
+      .transaction(async (tx) => {
+        await hits.add("page", 10, { tx });
+        throw new Error("roll back");
+      })
+      .catch(() => {});
+    expect(await hits.get("page")).toBe(50);
+    expect(await hits.reset("page")).toBe(1);
+    expect(await hits.get("page")).toBe(0);
+  });
+
+  test("prune deletes buckets past keep, and nothing newer", async () => {
+    const clock = createTestClock("2026-12-01T12:00:00Z");
+    const counters = countersAt(clock);
+    const name = unique("kept");
+    const daily = counters.counter({ name, period: "day", keep: "2d" });
+    const forever = counters.counter({ name: unique("forever"), period: "day" });
+    await daily.add("u", 1, { at: new Date("2026-11-25T12:00:00Z") }); // ended 26 Nov: past keep
+    await daily.add("u", 1, { at: new Date("2026-11-29T12:00:00Z") }); // ends 30 Nov: within keep
+    await daily.add("u", 1);
+    await forever.add("u", 1, { at: new Date("2020-01-01T00:00:00Z") });
+    expect(await counters.prune()).toBe(1);
+    expect(await daily.total("u")).toBe(2);
+    expect(await forever.total("u")).toBe(1);
+    const [row] = await database.current.rows<{ n: number }>(
+      sql`select count(*)::int as n from ${countersTable} where name = ${name}`,
+    );
+    expect(row?.n).toBe(2);
+  });
+
+  test("bad options and arguments are refused", async () => {
+    const counters = countersAt(createTestClock("2026-12-01T12:00:00Z"));
+    for (const options of [
+      { name: "has space", period: "day" },
+      { name: "x", period: "year" },
+      { name: "x", period: "day", timezone: "Nowhere/Land" },
+      { name: "x", period: "all", keep: "1d" },
+      { name: "x", period: "day", keep: "soon" },
+    ]) {
+      expect(await codeOf(() => counters.counter(options as never))).toBe("invalid_config");
+    }
+    const ok = counters.counter({ name: unique("ok"), period: "day" });
+    for (const call of [
+      () => ok.add("", 1),
+      () => ok.add("a\u0000b", 1),
+      () => ok.add("u", Number.NaN),
+      () => ok.series("u", {} as never),
+      () => ok.top({ limit: 0 }),
+      () => ok.total("u", { from: new Date("nope") }),
+    ]) {
+      expect(await codeOf(call)).toBe("invalid_argument");
+    }
+  });
+
+  test("createGroundwork gives gw.counters and prunes them every hour", async () => {
+    const gw = createGroundwork({
+      db: database.current.db,
+      tables: { counters: countersTable, jobs, jobSchedules },
+      secret: TEST_SECRET,
+      logger: recordingLogger(),
+    });
+    const counter = gw.counters.counter({ name: unique("gw"), period: "day" });
+    expect(await counter.add("u", 2)).toBe(2);
+    const health = await gw.jobs.health();
+    expect(health.schedules.map((schedule) => schedule.name)).toContain(
+      "groundwork.counters-prune",
+    );
+  });
+});

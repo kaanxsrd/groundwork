@@ -63,6 +63,10 @@
       "types": "./dist/http/index.d.ts",
       "default": "./dist/http/index.js"
     },
+    "./counters": {
+      "types": "./dist/counters/index.d.ts",
+      "default": "./dist/counters/index.js"
+    },
     "./testing": {
       "types": "./dist/testing/index.d.ts",
       "default": "./dist/testing/index.js"

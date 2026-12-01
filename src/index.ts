@@ -31,6 +31,8 @@ import type { ApiKeyEvent, ApiKeyRateLimit, ApiKeys } from "./api-keys/types.ts"
 import { createAuditLog } from "./audit/audit-log.ts";
 import type { RedactRule } from "./audit/json.ts";
 import type { AuditLog } from "./audit/types.ts";
+import { createCounters } from "./counters/counters.ts";
+import type { Counters } from "./counters/types.ts";
 import { createIdempotency } from "./idempotency/idempotency.ts";
 import type { Idempotency } from "./idempotency/types.ts";
 import type { Clock } from "./internal/clock.ts";
@@ -50,6 +52,7 @@ import { createRateLimiter } from "./rate-limit/limiter.ts";
 import type { OnError, RateLimiter, RateLimitStore } from "./rate-limit/types.ts";
 import type { ApiKeysTable } from "./schema/api-keys.ts";
 import type { AuditLogTable } from "./schema/audit-log.ts";
+import type { CountersTable } from "./schema/counters.ts";
 import type { IdempotencyKeysTable } from "./schema/idempotency-keys.ts";
 import type { JobSchedulesTable, JobsTable } from "./schema/jobs.ts";
 import type { RateLimitsTable } from "./schema/rate-limits.ts";
@@ -87,6 +90,7 @@ export interface GroundworkOptions<
     readonly jobs?: JobsTable | undefined;
     readonly jobSchedules?: JobSchedulesTable | undefined;
     readonly idempotencyKeys?: IdempotencyKeysTable | undefined;
+    readonly counters?: CountersTable | undefined;
   };
   /**
    * At least 32 bytes. Changing it invalidates every API key and resets every rate limit. Reusing
@@ -172,6 +176,11 @@ export interface GroundworkOptions<
          * Defaults to `true`.
          */
         readonly idempotencyCleanup?: boolean | undefined;
+        /**
+         * Schedules `gw.counters.prune()` every hour when the counters table is set up. Defaults
+         * to `true`.
+         */
+        readonly countersPrune?: boolean | undefined;
       }
     | undefined;
   readonly idempotency?:
@@ -199,6 +208,8 @@ export interface Groundwork<
   readonly apiKeys: ApiKeys<TScope>;
   readonly jobs: Jobs;
   readonly idempotency: Idempotency;
+  /** Counters per subject in time buckets, with series and leaderboards. */
+  readonly counters: Counters;
 }
 
 /** Wires every module to one database, one secret, one logger and one clock. */
@@ -359,8 +370,22 @@ export function createGroundwork<
         deleted: await keys.cleanup(),
       }));
     }
+    if (config.countersPrune !== false && tables.counters !== undefined) {
+      const kept = getCounters();
+      created.schedule("groundwork.counters-prune", { every: "1h" }, async () => ({
+        deleted: await kept.prune(),
+      }));
+    }
     jobs = created;
     return created;
+  }
+
+  let counters: Counters | undefined;
+  function getCounters(): Counters {
+    if (counters) return counters;
+    if (tables.counters === undefined) throw missingTable("counters", "counters");
+    counters = createCounters({ db, table: tables.counters, clock });
+    return counters;
   }
 
   let idempotency: Idempotency | undefined;
@@ -394,6 +419,9 @@ export function createGroundwork<
     },
     get idempotency() {
       return getIdempotency();
+    },
+    get counters() {
+      return getCounters();
     },
   };
 }

@@ -18,6 +18,8 @@
 import type { PgSchema } from "drizzle-orm/pg-core";
 import { type ApiKeysTable, buildApiKeysTable } from "./api-keys.ts";
 import { type AuditLogTable, buildAuditLogTable } from "./audit-log.ts";
+import { type BurstsTable, buildBurstsTable } from "./bursts.ts";
+import { buildCountersTable, type CountersTable } from "./counters.ts";
 import { createTableFactory, DEFAULT_PREFIX } from "./factory.ts";
 import { buildIdempotencyKeysTable, type IdempotencyKeysTable } from "./idempotency-keys.ts";
 import {
@@ -27,14 +29,18 @@ import {
   type JobsTable,
 } from "./jobs.ts";
 import { buildRateLimitsTable, type RateLimitsTable } from "./rate-limits.ts";
+import { buildSettingsTable, type SettingsTable } from "./settings.ts";
 
 export type {
   ApiKeysTable,
   AuditLogTable,
+  BurstsTable,
+  CountersTable,
   IdempotencyKeysTable,
   JobSchedulesTable,
   JobsTable,
   RateLimitsTable,
+  SettingsTable,
 };
 export { DEFAULT_PREFIX };
 
@@ -60,6 +66,9 @@ export type GroundworkTables<TSchema extends string | undefined = undefined> = {
   readonly jobs: JobsTable<TSchema>;
   readonly jobSchedules: JobSchedulesTable<TSchema>;
   readonly idempotencyKeys: IdempotencyKeysTable<TSchema>;
+  readonly counters: CountersTable<TSchema>;
+  readonly settings: SettingsTable<TSchema>;
+  readonly bursts: BurstsTable<TSchema>;
 } & (TSchema extends string
   ? {
       /** The Postgres schema. Export it too, or drizzle-kit won't generate `CREATE SCHEMA`. */
@@ -86,6 +95,9 @@ export function groundworkTables<const TSchema extends string | undefined = unde
     jobs: buildJobsTable(factory),
     jobSchedules: buildJobSchedulesTable(factory),
     idempotencyKeys: buildIdempotencyKeysTable(factory),
+    counters: buildCountersTable(factory),
+    settings: buildSettingsTable(factory),
+    bursts: buildBurstsTable(factory),
   };
   return (
     factory.pgSchema === undefined ? tables : { ...tables, schema: factory.pgSchema }
