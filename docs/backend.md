@@ -20,7 +20,7 @@ export const gw = createGroundwork({
   db,
   tables,
   secret: () => process.env.GROUNDWORK_SECRET ?? "",
-  audit: { actions: ["member.ban", "member.unban", "settings.update"], entityTypes: ["member", "guild"] },
+  audit: { actions: ["member.ban", "member.unban", "settings.update", "settings.reset"], entityTypes: ["member", "guild", "settings"] },
   apiKeys: { namespace: "bot", scopes: { "giveaways:write": "Start giveaways", "settings:write": "Change settings" } },
 });
 ```
@@ -183,6 +183,57 @@ const history = await gw.audit.query({ entity: { type: "guild", id: guildId }, l
 ```
 
 Secrets in `changes` and `metadata` are redacted before they're stored.
+
+## Guild settings
+
+A settings table per feature, or one JSON column patched by hand, ends up with defaults copied into every row, no validation and no record of who changed what. [Settings](settings.md) keep only what a guild changed, merge patches, check the result against a schema, and record each change in the audit log:
+
+```ts
+export const guildSettings = gw.settings.define("guild", {
+  schema: GuildSettings, // zod, valibot, arktype…
+  defaults: { prefix: "!", modRoles: [], welcome: { enabled: false, channel: null } },
+  cache: "30s",
+});
+
+const { prefix } = await guildSettings.get(message.guildId); // cached: no query per message
+await guildSettings.patch(guildId, { welcome: { enabled: true, channel } }, { actor: { type: "user", id: userId } });
+```
+
+With several processes, have `settings.onChange` publish the scope over Redis, and call `guildSettings.invalidate(scope)` when it arrives.
+
+## Activity, economy and leaderboards
+
+Redis sorted sets per day, or a `messages_today` column reset at midnight, lose history and reset at UTC midnight. A [counter](counters.md) keeps a bucket per local day (or hour, week, month) and answers charts and leaderboards from it:
+
+```ts
+const messages = gw.counters.counter({ name: "activity.messages", period: "day", timezone: "Europe/Istanbul", keep: "100d" });
+
+await messages.add(`${guildId}:${userId}`);
+const week = await messages.top({ prefix: `${guildId}:`, from: weekStart, limit: 10 });
+const chart = await messages.series(`${guildId}:${userId}`, { from: thirtyDaysAgo }); // zeros included
+```
+
+`add()` returns the bucket's new total, so a daily cap is one call: `if ((await lost.add(userId, stake)) > LIMIT)`.
+
+## Raids
+
+A per-user rate limit can't see a raid: every account joins once. A [burst detector](bursts.md) counts different members per guild, and tells exactly one event handler that it tripped:
+
+```ts
+const joins = gw.bursts.detector({ name: "raid.joins", threshold: 10, window: "10s", hold: "5m" });
+
+const raid = await joins.hit(member.guild.id, member.id);
+if (raid.trippedNow) await alertModerators(member.guild, raid.members); // once, even with shards
+if (raid.tripped) await member.timeout(10 * 60_000, "Raid protection");
+```
+
+## Webhooks to your users' servers
+
+For "tell my server when a giveaway ends", [webhooks](webhooks.md) are queued with the change that causes them, signed the Standard Webhooks way, and retried for a day:
+
+```ts
+await gw.webhooks.send(guild.webhookEndpointId, { type: "giveaway.ended", data: { giveawayId, winners } }, { tx });
+```
 
 ## API keys for the bot's API
 

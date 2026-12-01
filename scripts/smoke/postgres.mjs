@@ -77,7 +77,7 @@ try {
   const [entry] = (await gw.audit.query({ action: "api_key.create" })).entries;
   assert.equal(entry.entity.id, record.id);
 
-  // Jobs: enqueued in a transaction and run once; the rate-limit cleanup schedule is registered.
+  // Jobs: enqueued in a transaction and run once; the cleanup schedules are registered.
   const ran = [];
   const greet = gw.jobs.define("smoke.greet", {
     run(payload) {
@@ -89,11 +89,13 @@ try {
     await greet.enqueue({ name: "node" }, { tx, dedupeKey: "greet:node" });
   });
   const summary = await gw.jobs.runOnce();
-  assert.equal(summary.completed, 3, "the job and the two cleanup ticks");
+  assert.equal(summary.completed, 5, "the job and the four cleanup ticks");
   assert.deepEqual(ran, ["node"]);
   const health = await gw.jobs.health();
   assert.ok(health.types.find((t) => t.type === "smoke.greet").lastSuccessAt instanceof Date);
   assert.deepEqual(health.schedules.map((s) => s.name).sort(), [
+    "groundwork.bursts-cleanup",
+    "groundwork.counters-prune",
     "groundwork.idempotency-cleanup",
     "groundwork.rate-limit-cleanup",
   ]);
@@ -130,6 +132,64 @@ try {
   );
   assert.equal(triggered.status, 200);
   assert.equal((await triggered.json()).failed, 0);
+
+  // Counters, settings and bursts, on the tables the migration made.
+  const earned = gw.counters.counter({
+    name: "smoke.earned",
+    period: "day",
+    timezone: "Europe/Istanbul",
+  });
+  assert.equal(await earned.add("guild:1:a", 5), 5);
+  await earned.add("guild:1:b", 9);
+  assert.deepEqual(await earned.top({ prefix: "guild:1:" }), [
+    { subject: "guild:1:b", value: 9 },
+    { subject: "guild:1:a", value: 5 },
+  ]);
+  const guild = gw.settings.define("smoke.guild", {
+    defaults: { prefix: "!", flags: { a: true } },
+  });
+  assert.deepEqual(await guild.patch("g1", { flags: { b: true } }), {
+    prefix: "!",
+    flags: { a: true, b: true },
+  });
+  assert.equal((await guild.record("g1")).version, 1);
+  const joins = gw.bursts.detector({ name: "smoke.joins", threshold: 3, window: "1m" });
+  const hits = await Promise.all(["a", "b", "c", "d"].map((member) => joins.hit("g1", member)));
+  assert.equal(hits.filter((hit) => hit.trippedNow).length, 1);
+
+  // Webhooks: delivered by Node's own fetch to a local server, which verifies them.
+  const { createServer } = await import("node:http");
+  const { generateWebhookSecret, verifyWebhook } = await import("@vantedev/groundwork/webhooks");
+  const hookSecret = generateWebhookSecret();
+  const deliveries = [];
+  const server = createServer((request, response) => {
+    let body = "";
+    request.on("data", (chunk) => {
+      body += chunk;
+    });
+    request.on("end", () => {
+      deliveries.push(verifyWebhook({ secret: hookSecret, headers: request.headers, body }));
+      response.writeHead(204).end();
+    });
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve(undefined)));
+  const address = server.address();
+  const hooks = createGroundwork({
+    db,
+    tables: groundworkTables(),
+    secret: "smoke-test-secret-0123456789abcdefghij",
+    webhooks: {
+      resolve: () => ({ url: `http://127.0.0.1:${address.port}/hook`, secret: hookSecret }),
+    },
+  });
+  const sent = await hooks.webhooks.send("endpoint", { type: "smoke.done", data: { ok: true } });
+  const delivered = await hooks.jobs.runOnce();
+  server.close();
+  assert.equal(delivered.completed, 1, JSON.stringify(delivered));
+  assert.equal(deliveries.length, 1);
+  assert.equal(deliveries[0].ok, true, JSON.stringify(deliveries[0]));
+  assert.equal(deliveries[0].id, sent.id);
+  assert.deepEqual(deliveries[0].payload.data, { ok: true });
   await client.end();
 } finally {
   await admin.unsafe(`drop database if exists "${name}" with (force)`);

@@ -13,6 +13,8 @@ import {
 } from "@vantedev/groundwork";
 import { createApiKeys, type VerifyResult } from "@vantedev/groundwork/api-keys";
 import { type AuditEntry, createAuditLog, diff } from "@vantedev/groundwork/audit";
+import { type BurstHit, createBursts } from "@vantedev/groundwork/bursts";
+import { type CounterRank, type Counters, createCounters } from "@vantedev/groundwork/counters";
 import { createHttpHelpers } from "@vantedev/groundwork/http";
 import { createIdempotency, type Jsonify, type RunResult } from "@vantedev/groundwork/idempotency";
 import {
@@ -29,7 +31,15 @@ import {
   redisStore,
 } from "@vantedev/groundwork/rate-limit";
 import { groundworkTables } from "@vantedev/groundwork/schema";
+import { createSettings, type Settings } from "@vantedev/groundwork/settings";
 import { createTestClock } from "@vantedev/groundwork/testing";
+import {
+  createWebhooks,
+  generateWebhookSecret,
+  verifyWebhook,
+  type WebhookSent,
+  type WebhookVerifyResult,
+} from "@vantedev/groundwork/webhooks";
 import { sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
@@ -325,5 +335,80 @@ const ip: string | null = getClientIp(new Headers(), { trustProxy: "vercel" });
 // @ts-expect-error not a trustProxy preset
 getClientIp(new Headers(), { trustProxy: "fly" });
 
+// Counters, settings, bursts and webhooks.
+const {
+  counters: countersTable,
+  settings: settingsTable,
+  bursts: burstsTable,
+} = groundworkTables();
+const counterStore = createCounters({ db: jsDb, table: countersTable });
+const earned = counterStore.counter({
+  name: "economy.earned",
+  period: "day",
+  timezone: "Europe/Istanbul",
+  keep: "100d",
+});
+const dayTotal: Promise<number> = earned.add("guild:1:user:2", 250, { tx: jsDb });
+const board: Promise<CounterRank[]> = earned.top({ prefix: "guild:1:", limit: 10 });
+// @ts-expect-error not a period
+counterStore.counter({ name: "x", period: "year" });
+
+declare const guildSchema: StandardSchemaV1<
+  { prefix: string; welcome: { enabled: boolean } },
+  { prefix: string; welcome: { enabled: boolean } }
+>;
+const settingsStore = createSettings({ db: jsDb, table: settingsTable });
+const guildSettings = settingsStore.define("guild", {
+  schema: guildSchema,
+  defaults: { prefix: "!", welcome: { enabled: false } },
+  cache: "30s",
+});
+const prefix: Promise<string> = guildSettings.get("g1").then((value) => value.prefix);
+guildSettings.patch(
+  "g1",
+  { welcome: { enabled: true }, prefix: null },
+  { actor: { type: "user", id: 1 }, version: 3, tx: jsDb },
+);
+// @ts-expect-error not a field of these settings
+guildSettings.patch("g1", { colour: "red" });
+// @ts-expect-error prefix is a string
+guildSettings.patch("g1", { prefix: 1 });
+const locale: Promise<string> = settingsStore
+  .define("user", { defaults: { locale: "en" } })
+  .get("u1")
+  .then((value) => value.locale);
+
+const joins = createBursts({ db: jsDb, table: burstsTable }).detector({
+  name: "raid.joins",
+  threshold: 10,
+  window: "10s",
+  hold: "5m",
+});
+const raid: Promise<BurstHit> = joins.hit("guild", "member");
+// @ts-expect-error a hit takes no transaction
+joins.hit("guild", "member", { tx: jsDb });
+
+const webhooks = createWebhooks({
+  jobs,
+  resolve: async (id) => ({ url: `https://x.test/${id}`, secret: generateWebhookSecret() }),
+  fetch: async () => new Response(),
+});
+const sent: Promise<WebhookSent> = webhooks.send(
+  "ep",
+  { type: "order.paid", data: { orderId: "o1" } },
+  { tx: jsDb },
+);
+// @ts-expect-error a message needs its type
+webhooks.send("ep", { data: {} });
+const hook: WebhookVerifyResult = verifyWebhook({ secret: "s", headers: new Headers(), body: "" });
+const everything = createGroundwork({
+  db: jsDb,
+  tables: groundworkTables(),
+  secret,
+  webhooks: { resolve: () => null },
+});
+const fromGw: [Counters, Settings] = [everything.counters, everything.settings];
+
 void [window, noUnit, code, opsName, result, retry, recorded, page, verified, worked, maybeSubject];
+void [dayTotal, board, prefix, locale, raid, sent, hook, fromGw];
 void [ran, asDate, handled, config, typedParams, cron, ip, batch];
