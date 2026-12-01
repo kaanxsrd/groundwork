@@ -48,18 +48,19 @@ import type { GroundworkDatabase } from "./internal/db.ts";
 import type { Duration } from "./internal/duration.ts";
 import { GroundworkError } from "./internal/errors.ts";
 import type { Logger } from "./internal/logger.ts";
+import { hasTableColumns } from "./internal/table.ts";
 import { createJobs } from "./jobs/jobs.ts";
 import type { Jobs } from "./jobs/types.ts";
 import { createRateLimiter } from "./rate-limit/limiter.ts";
 import type { OnError, RateLimiter, RateLimitStore } from "./rate-limit/types.ts";
 import type { ApiKeysTable } from "./schema/api-keys.ts";
 import type { AuditLogTable } from "./schema/audit-log.ts";
-import type { BurstsTable } from "./schema/bursts.ts";
-import type { CountersTable } from "./schema/counters.ts";
+import { BURST_COLUMNS, type BurstsTable } from "./schema/bursts.ts";
+import { COUNTER_COLUMNS, type CountersTable } from "./schema/counters.ts";
 import type { IdempotencyKeysTable } from "./schema/idempotency-keys.ts";
 import type { JobSchedulesTable, JobsTable } from "./schema/jobs.ts";
 import type { RateLimitsTable } from "./schema/rate-limits.ts";
-import type { SettingsTable } from "./schema/settings.ts";
+import { SETTINGS_COLUMNS, type SettingsTable } from "./schema/settings.ts";
 import { settingsAuditEvent } from "./settings/audit.ts";
 import { createSettings } from "./settings/settings.ts";
 import type { Settings, SettingsChange } from "./settings/types.ts";
@@ -99,9 +100,13 @@ export interface GroundworkOptions<
     readonly jobs?: JobsTable | undefined;
     readonly jobSchedules?: JobSchedulesTable | undefined;
     readonly idempotencyKeys?: IdempotencyKeysTable | undefined;
-    readonly counters?: CountersTable | undefined;
-    readonly settings?: SettingsTable | undefined;
-    readonly bursts?: BurstsTable | undefined;
+    /*
+     * Added in 1.2 with names an app's schema may already use for its own exports. Anything is
+     * accepted under them, and only groundwork's own table is used: see `addedTable`.
+     */
+    readonly counters?: CountersTable | object | undefined;
+    readonly settings?: SettingsTable | object | undefined;
+    readonly bursts?: BurstsTable | object | undefined;
   };
   /**
    * At least 32 bytes. Changing it invalidates every API key and resets every rate limit. Reusing
@@ -290,6 +295,27 @@ export function createGroundwork<
       `gw.${module} needs the ${table} table: export it from your groundwork schema file (const { ${table} } = groundworkTables()) and pass it in tables.`,
     );
 
+  /**
+   * A table added in 1.2. An app's `import * as tables` may export something of its own under the
+   * same name, which must not break anything until the module is used.
+   */
+  function addedTable<T>(
+    value: unknown,
+    columns: readonly string[],
+    module: string,
+    key: string,
+  ): T {
+    if (value === undefined) throw missingTable(module, key);
+    if (!hasTableColumns(value, columns)) {
+      const alias = `gw${key[0]?.toUpperCase()}${key.slice(1)}`;
+      throw new GroundworkError(
+        "invalid_config",
+        `tables.${key} isn't groundwork's ${key} table. If your schema exports a ${key} of its own, export groundwork's under another name (const { ${key}: ${alias} } = groundworkTables()) and pass tables: { ...tables, ${key}: ${alias} }.`,
+      );
+    }
+    return value as T;
+  }
+
   let rateLimit: RateLimiter | undefined;
   function getRateLimit(): RateLimiter {
     if (rateLimit) return rateLimit;
@@ -409,13 +435,13 @@ export function createGroundwork<
         deleted: await keys.cleanup(),
       }));
     }
-    if (config.countersPrune !== false && tables.counters !== undefined) {
+    if (config.countersPrune !== false && hasTableColumns(tables.counters, COUNTER_COLUMNS)) {
       const kept = getCounters();
       created.schedule("groundwork.counters-prune", { every: "1h" }, async () => ({
         deleted: await kept.prune(),
       }));
     }
-    if (config.burstsCleanup !== false && tables.bursts !== undefined) {
+    if (config.burstsCleanup !== false && hasTableColumns(tables.bursts, BURST_COLUMNS)) {
       const detectors = getBursts();
       created.schedule("groundwork.bursts-cleanup", { every: "1h" }, async () => ({
         deleted: await detectors.cleanup(),
@@ -445,15 +471,20 @@ export function createGroundwork<
   let bursts: Bursts | undefined;
   function getBursts(): Bursts {
     if (bursts) return bursts;
-    if (tables.bursts === undefined) throw missingTable("bursts", "bursts");
-    bursts = createBursts({ db, table: tables.bursts, clock });
+    const table = addedTable<BurstsTable>(tables.bursts, BURST_COLUMNS, "bursts", "bursts");
+    bursts = createBursts({ db, table, clock });
     return bursts;
   }
 
   let settings: Settings | undefined;
   function getSettings(): Settings {
     if (settings) return settings;
-    if (tables.settings === undefined) throw missingTable("settings", "settings");
+    const table = addedTable<SettingsTable>(
+      tables.settings,
+      SETTINGS_COLUMNS,
+      "settings",
+      "settings",
+    );
     // Changes are recorded in the audit log when the app declared "settings.update" among its
     // actions (and "settings.reset" to record resets as such), in the change's transaction when
     // it had one. Opt-in, so gw.audit's types stay exactly the app's.
@@ -470,7 +501,7 @@ export function createGroundwork<
     const userOnChange = options.settings?.onChange;
     settings = createSettings({
       db,
-      table: tables.settings,
+      table,
       clock,
       onChange: async (change) => {
         if (auditLog) {
@@ -490,8 +521,13 @@ export function createGroundwork<
   let counters: Counters | undefined;
   function getCounters(): Counters {
     if (counters) return counters;
-    if (tables.counters === undefined) throw missingTable("counters", "counters");
-    counters = createCounters({ db, table: tables.counters, clock });
+    const table = addedTable<CountersTable>(
+      tables.counters,
+      COUNTER_COLUMNS,
+      "counters",
+      "counters",
+    );
+    counters = createCounters({ db, table, clock });
     return counters;
   }
 

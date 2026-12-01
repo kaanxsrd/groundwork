@@ -1,6 +1,16 @@
 import { getTableColumns, getTableName, type Table } from "drizzle-orm";
 import { GroundworkError } from "./errors.ts";
 
+/** Whether `value` is a Drizzle table with all of `columns`. Never throws. */
+export function hasTableColumns(value: unknown, columns: readonly string[]): boolean {
+  try {
+    const names = Object.values(getTableColumns(value as Table)).map((column) => column.name);
+    return columns.every((column) => names.includes(column));
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Checks at startup that `table` has the columns a module's SQL relies on, so passing the wrong
  * table fails with a clear message instead of a SQL error on the first request.

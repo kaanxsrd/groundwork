@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { sql } from "drizzle-orm";
+import { integer, pgTable, text } from "drizzle-orm/pg-core";
 import { createCounters } from "../../src/counters/index.ts";
 import { createGroundwork } from "../../src/index.ts";
 import { isGroundworkError } from "../../src/internal/errors.ts";
@@ -250,6 +251,31 @@ describe("counters", () => {
     ]) {
       expect(await codeOf(call)).toBe("invalid_argument");
     }
+  });
+
+  test("createGroundwork accepts and ignores an app's own counters, settings and bursts", async () => {
+    // As with import * as tables from "./schema", when the app has tables of these names.
+    const appTables = {
+      jobs,
+      jobSchedules,
+      counters: pgTable("app_counters", { id: integer("id").primaryKey() }),
+      settings: pgTable("app_settings", { key: text("key").primaryKey() }),
+      bursts: { notATable: true },
+    };
+    const gw = createGroundwork({
+      db: database.current.db,
+      tables: appTables,
+      secret: TEST_SECRET,
+      logger: recordingLogger(),
+    });
+    const health = await gw.jobs.health();
+    expect(health.schedules.map((schedule) => schedule.name)).not.toContain(
+      "groundwork.counters-prune",
+    );
+    for (const use of [() => gw.counters, () => gw.settings, () => gw.bursts]) {
+      expect(await codeOf(use)).toBe("invalid_config");
+    }
+    expect(() => gw.counters).toThrow("pass tables: { ...tables, counters: gwCounters }");
   });
 
   test("createGroundwork gives gw.counters and prunes them every hour", async () => {
