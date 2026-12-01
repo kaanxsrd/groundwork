@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { sql } from "drizzle-orm";
 import { createApiKeys } from "../../src/api-keys/index.ts";
 import { createHttpHelpers } from "../../src/http/index.ts";
 import { isGroundworkError } from "../../src/internal/errors.ts";
@@ -20,6 +21,58 @@ function jobsWith() {
 }
 
 describe("pages with after", () => {
+  test("pages end, and repeat nothing, when the server prints floats with fewer digits", async () => {
+    // extra_float_digits = 0 (a DBA's or a pooler's setting) prints 15 significant digits, so a
+    // fractional millisecond like .123999 used to come back as .124 and the cursor row repeated.
+    const type = unique("rounded");
+    const keys = createApiKeys({
+      db: database.current.db,
+      table: apiKeys,
+      secret: TEST_SECRET,
+      namespace: "rnd",
+      scopes: { "a:read": "Read" },
+      defaultRateLimit: null,
+    });
+    const owner = unique("owner");
+    for (let n = 0; n < 4; n++) await keys.create({ name: `k${n}`, scopes: [], ownerId: owner });
+    await database.current.db.transaction(async (tx) => {
+      await tx.execute(sql`set local extra_float_digits = 0`);
+      const jobs = createJobs({ db: tx, table: jobsTable, schedulesTable: jobSchedules });
+      const handle = jobs.define(type, { run() {} });
+      await handle.enqueueMany(Array.from({ length: 4 }, (_, n) => ({ payload: { n } })));
+      await tx.execute(
+        sql`update ${jobsTable} set created_at = '2026-12-01T12:00:00.123999Z' where type = ${type}`,
+      );
+      await tx.execute(
+        sql`update ${apiKeys} set created_at = '2026-12-01T12:00:00.123999Z' where owner_id = ${owner}`,
+      );
+      const seenJobs: string[] = [];
+      let jobPage = await jobs.list({ type, limit: 2 });
+      for (let pages = 0; jobPage.length > 0 && pages < 6; pages++) {
+        seenJobs.push(...jobPage.map((record) => record.id));
+        jobPage = await jobs.list({ type, limit: 2, after: jobPage.at(-1) });
+      }
+      expect([seenJobs.length, new Set(seenJobs).size]).toEqual([4, 4]);
+
+      const txKeys = createApiKeys({
+        db: tx,
+        table: apiKeys,
+        secret: TEST_SECRET,
+        namespace: "rnd",
+        scopes: { "a:read": "Read" },
+        defaultRateLimit: null,
+      });
+      const seenKeys: string[] = [];
+      let keyPage = await txKeys.list({ ownerId: owner, limit: 2 });
+      for (let pages = 0; keyPage.length > 0 && pages < 6; pages++) {
+        seenKeys.push(...keyPage.map((record) => record.id));
+        keyPage = await txKeys.list({ ownerId: owner, limit: 2, after: keyPage.at(-1) });
+      }
+      expect([seenKeys.length, new Set(seenKeys).size]).toEqual([4, 4]);
+      expect(seenKeys.length > 0 && jobPage.length).toBe(0);
+    });
+  });
+
   test("jobs.list walks every job once, even many created in the same instant", async () => {
     const jobs = jobsWith();
     const handle = jobs.define(unique("paged"), { run() {} });

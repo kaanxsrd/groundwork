@@ -102,7 +102,11 @@ const MAX_LIST = 1_000;
 const SYSTEM: AuditActor = { type: "system" };
 const noRedaction = () => false;
 
-const ms = (column: string) => `(extract(epoch from ${column}) * 1000)::float8`;
+/**
+ * A timestamp as whole milliseconds, all a JavaScript Date holds. Whole, they print exactly with
+ * any extra_float_digits; a fraction such as .123999 could print as .124 and move a page cursor.
+ */
+const ms = (column: string) => `floor(extract(epoch from ${column}) * 1000)::float8`;
 
 // The whole record as one JSON object: one parser for every query, the same on every driver.
 const RECORD = sql.raw(`jsonb_build_object(

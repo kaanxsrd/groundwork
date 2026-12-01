@@ -53,11 +53,15 @@ export const POST = withRateLimit(signups, (request) => ipSubject(clientIp(reque
 When a request uses more than one unit, such as a batch of events, return `{ subject, cost }`:
 
 ```ts
-export const POST = withRateLimit(events, async (request) => ({
-  subject: (await auth(request)).id,
-  cost: Number(request.headers.get("x-event-count") ?? 1),
-}), ingest);
+export const POST = withRateLimit(events, async (request) => {
+  // A clone, so the handler can still read the body.
+  const body = await request.clone().json().catch(() => null);
+  const count = Array.isArray(body?.events) ? body.events.length : 1;
+  return { subject: (await auth(request)).id, cost: Math.max(1, count) };
+}, ingest);
 ```
+
+Take the cost from what the request does, never from a value the client states, such as a header: a cost of 0 is never limited.
 
 [`ipSubject`](rate-limiting.md#limiting-by-ip-address) counts an IPv6 client's whole `/64` as one subject, so it can't dodge the limit by switching addresses. If there's no trusted proxy, `clientIp` is `null` and that example limits nothing. Behind no proxy at all, limit by something else, such as the user or API key.
 
