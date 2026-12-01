@@ -1,5 +1,67 @@
 # @vantedev/groundwork
 
+## 1.1.0
+
+### Minor Changes
+
+- 17c0d39: **A job can report its progress.** `context.progress(value)` stores any JSON value, such as `{ done: 40, total: 120 }`, and `jobs.get(id)` and `jobs.list()` return it as `progress`, so a dashboard can show how far a job it started has got. Each call replaces the last, and a retry starts from `null` again.
+  
+  ```ts
+  gw.jobs.define("roles.rebuild", {
+    async run({ guildId }: { guildId: string }, { progress }) {
+      await progress({ done: 0, total: 120 });
+    },
+  });
+  ```
+  
+  **The jobs table has a new nullable column, `progress`.** Run `npx drizzle-kit generate` (or `push`) and apply it. groundwork itself keeps working before you do, so you can deploy first: `get()` and `list()` report `progress: null`, and only `progress()` throws an `invalid_config` error that says to migrate. Your own Drizzle queries on the jobs table, such as `db.select().from(jobs)`, name every column, so they fail until it's applied.
+- 2001e1f: **Bun's built-in clients are supported and tested.** groundwork runs on `Bun.SQL`, through `drizzle-orm/bun-sql`, and its Redis rate-limit store takes Bun's `RedisClient` with a one-line adapter:
+  
+  ```ts
+  const store = redisStore({
+    client: { eval: (script, keys, args) => redis.send("EVAL", [script, String(keys.length), ...keys, ...args]) },
+  });
+  ```
+  
+  CI now runs the whole integration suite on Bun.SQL as well as on postgres-js and pg, and the Redis store's conformance tests on Bun's client as well as on ioredis and node-redis.
+  
+  One fix made this work: Bun.SQL reports a Postgres error's SQLSTATE in `errno`, not `code`. groundwork read only `code`, so on Bun it couldn't recognise a unique violation (the retry when two new API keys collide) or a missing column (the "migrate your jobs table" message).
+- 111456d: A job handle can cancel a pending job by its dedupe key, so code that enqueued it doesn't have to keep its id. With `tx`, the cancel only takes effect if your transaction commits:
+  
+  ```ts
+  await unban.enqueue({ guildId, userId }, { dedupeKey: `unban:${guildId}:${userId}`, delay: "7d" });
+  // The ban is lifted early:
+  await unban.cancel({ dedupeKey: `unban:${guildId}:${userId}` });
+  ```
+  
+  It returns whether there was such a job. A job that's already running isn't cancelled.
+- 76418ba: **Schedules can run on cron slots in a time zone.**
+  
+  ```ts
+  gw.jobs.schedule("staff.report", { cron: "0 0 * * 1", timezone: "Europe/Istanbul" }, ({ scheduledAt }) => postWeeklyReport(scheduledAt));
+  ```
+  
+  Five fields with ranges, lists, steps and names, or `@hourly`, `@daily`, `@weekly`, `@monthly` and `@yearly`. `timezone` is an IANA name and defaults to `"UTC"`. Like `{ every }` schedules, a slot is claimed once across all instances and runs as a job with retries. A slot never runs before its time, and the first run is the next slot, not the moment the schedule is defined. A slot missed while nothing was running runs once when a worker is back, with `scheduledAt` the missed slot. Daylight saving is handled: a skipped local time is skipped, and a repeated one runs once. No dependency was added, and no migration is needed.
+  
+  `health()`'s schedules have `cron` and `timezone` (`null` for `every` schedules), and for a cron schedule `every` is the longest gap between two runs.
+- c6e367e: **`@vantedev/groundwork/http`: the route wrappers for any server built on `Request` and `Response`,** such as `Bun.serve`, Deno, Hono or Elysia. `createHttpHelpers(gw)` gives `withApiKey`, `withRateLimit`, `withIdempotency` and `clientIp`, which work like the Next.js helpers, with the API key passed to nested wrappers and the handler in `extras`. The subpath also exports `jobsRoute` and `getClientIp`.
+  
+  ```ts
+  const { withApiKey } = createHttpHelpers(gw);
+  
+  Bun.serve({
+    routes: {
+      "/v1/notes": { POST: withApiKey(["notes:write"], async (request, { apiKey }) => Response.json(await createNote(apiKey, request))) },
+    },
+  });
+  ```
+  
+  A second argument the server passes, such as Bun's `server`, reaches `extras` only if it's a plain object.
+  
+  `apiKeys.missingScopes(key, scopes)` lists the scopes a verified key doesn't grant, `resource:*` included, without a query. It's for checking scopes per procedure after verifying once per request, as in the tRPC middleware in [docs/http.md](https://github.com/kaanxsrd/groundwork/blob/main/docs/http.md#trpc).
+  
+  The new guide [docs/backend.md](https://github.com/kaanxsrd/groundwork/blob/main/docs/backend.md) shows groundwork in a Discord bot or any long-running Bun process. It covers shared command cooldowns, strikes, schedules in your time zone, temp bans and reminders as jobs, debouncing, duplicate gateway events, an audit trail for dashboard changes, API keys for the bot's API, and dashboard jobs with progress.
+
 ## 1.0.0
 
 ### Major Changes
