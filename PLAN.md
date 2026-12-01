@@ -839,6 +839,27 @@ Add one line per decision: `YYYY-MM-DD: decision, and why`.
   - **Burst detection** (`./bursts`, table `bursts`): distinct members per scope within a window, one row per member, plus a row with member `''` while tripped. A hit commits its row before counting, so of simultaneous hits the last to commit sees them all. At the threshold, the trip row is taken `for update`, and only the caller that inserts it, or revives an expired one, gets `trippedNow`. A test of 30 simultaneous hits gets exactly one. There's no `tx` option, since the hit has to commit before it counts.
   - **Webhooks** (`./webhooks`, no table): delivery jobs of type `groundwork.webhook`, signed as Standard Webhooks v1 (checked against the specification's example). Endpoints stay in the app's table behind `resolve()`, read at delivery time. Failures that retrying can't fix (410, a missing endpoint, a non-http(s) URL, a `checkUrl` refusal, a bad secret) complete the job with `delivered: false` and call `onFailure`, since jobs have no "fail now" switch. Redirects aren't followed, and fetch errors are described without the URL. `createGroundwork` defines the job type whenever `webhooks` is configured, so a worker that never touches `gw.webhooks` still delivers.
   - The test migration `0007` adds all three tables. Apps add them only if they export them: they're additive, and a module throws `invalid_config` naming its missing table.
+- 2026-12-01: **Two fresh reviews of `feat/1.2`**, one of counters, bursts and the small additions and one of settings, webhooks and `createGroundwork`, proved eleven bugs. All are fixed, each with a test that failed first:
+  1. **Name collisions:** an app's own `counters`, `settings` or `bursts` export, which `import * as tables` passes along (vante.app has a `settings` table), failed to compile, and `getJobs()` threw building the cleanups for it. The three keys take any value now. The cleanups run only for groundwork's tables, and using the module explains how to pass groundwork's table under another name.
+  2. **Hourly series across DST:** they stepped local time, merging the two buckets of a repeated hour and repeating a skipped one. Hourly series now collect the distinct buckets `add()` uses for points every 15 minutes.
+  3. **Ambiguous zones:** counters took zones Postgres reads differently from `Intl`: `+03:00` as UTC-3, and `CET` or `EST` as fixed offsets. They take `UTC` or a slash-separated name now.
+  4. **Page cursors under `extra_float_digits = 0`:** fractional milliseconds printed rounded, so `after` repeated a row forever. Job and API-key times are whole milliseconds now.
+  5. **Settings versions after a reset:** a reset deleted the row and versions restarted, so a stale `version` could match. A reset now empties the row and bumps the version.
+  6. **Shared settings objects:** nested defaults and the cached value were shared with callers. Each read builds its own value from the cached JSON.
+  7. **Stale settings cache:** a read in flight during a change or an `invalidate()` cached the old value. A generation counter and a version check stop it.
+  8. **Saved but reported as failed:** a settings actor the audit log refuses saved the change and then threw. The actor is checked first.
+  9. **Declared but not recorded:** declaring `settings.update` without the `auditLog` table silently recorded nothing. It's `invalid_config` now.
+  10. **Bad secret lists:** an endpoint with an empty secret list, or more than ten, was retried for a day. It gives up at once as `invalid_endpoint`.
+  11. **Webhook ids with dots:** an id with a dot made the signed text ambiguous (the specification forbids them). They're refused, and secrets need the specification's 24 bytes.
+  **Docs:**
+  - Given-up webhooks are `completed` jobs, not `failed` ones.
+  - `checkUrl` can't stop DNS rebinding, so docs/webhooks.md shows a `fetch` that checks the address it connects to.
+  - `onFailure` can run twice if a worker stops at that moment.
+  - docs/next.md's `cost` came from a client header, which a cost of 0 bypasses.
+  - The bots guide sends webhooks without configuring them, and its moderation example would have duplicated `gw.settings`' audit entries.
+  **Not changed:**
+  - The default webhook backoff has no jitter, and `Retry-After` is ignored. Both are recommendations in the specification, not requirements.
+  - Settings writes without `tx` are stored before they're audited, as API-key changes are. The docs say so.
 
 ## 11. Alternatives check (2026-11-19)
 

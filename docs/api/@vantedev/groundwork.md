@@ -708,11 +708,11 @@ Modules whose table is missing throw when you first use them.
 
 ###### bursts?
 
-> `readonly` `optional` **bursts?**: [`BurstsTable`](groundwork/schema.md#burststable)
+> `readonly` `optional` **bursts?**: `object` \| [`BurstsTable`](groundwork/schema.md#burststable)
 
 ###### counters?
 
-> `readonly` `optional` **counters?**: [`CountersTable`](groundwork/schema.md#counterstable)
+> `readonly` `optional` **counters?**: `object` \| [`CountersTable`](groundwork/schema.md#counterstable)
 
 ###### idempotencyKeys?
 
@@ -732,7 +732,7 @@ Modules whose table is missing throw when you first use them.
 
 ###### settings?
 
-> `readonly` `optional` **settings?**: [`SettingsTable`](groundwork/schema.md#settingstable)
+> `readonly` `optional` **settings?**: `object` \| [`SettingsTable`](groundwork/schema.md#settingstable)
 
 ##### webhooks?
 

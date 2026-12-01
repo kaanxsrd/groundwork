@@ -119,7 +119,7 @@ The transaction the change ran in, if any. Record related writes in it.
 
 > `readonly` **version**: `number`
 
-The new version; 0 after a reset.
+The settings' version after the change. A reset counts as a change.
 
 ***
 
@@ -253,7 +253,8 @@ The settings with their version and last change.
 
 > **reset**(`scope`, `options?`): `Promise`\<`boolean`\>
 
-Deletes the stored settings, so the defaults apply. Returns whether there were any.
+Clears the stored settings, so the defaults apply, and counts as a change: the version goes up.
+Returns whether anything was stored.
 
 ###### Parameters
 

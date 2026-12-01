@@ -278,9 +278,9 @@ is retried for about a day.
 
 > `readonly` `optional` **checkUrl?**: (`url`) => `boolean` \| `Promise`\<`boolean`\>
 
-Called with each endpoint URL before it's used; return `false` to refuse it. Endpoints your
-users enter can point at your own network (see docs/webhooks.md). Only `http:` and `https:`
-pass in any case.
+Called with each endpoint URL before it's used; return `false` to refuse it. Only `http:` and
+`https:` pass in any case. For rules on the URL itself: a DNS check here can't stop DNS
+rebinding, since `fetch` looks the host up again (see docs/webhooks.md).
 
 ###### Parameters
 
@@ -336,7 +336,8 @@ Attempts per message. Defaults to 8.
 
 > `readonly` `optional` **onFailure?**: (`failure`) => `void` \| `Promise`\<`void`\>
 
-Called once when a message is given up on: to tell its owner, or to disable the endpoint.
+Called when a message is given up on: to tell its owner, or to disable the endpoint. Once,
+except that a worker stopping at that very moment can make it run again.
 
 ###### Parameters
 
