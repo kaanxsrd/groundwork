@@ -225,17 +225,27 @@ describe("settings", () => {
   test("a read that started before a change or an invalidate doesn't cache what it read", async () => {
     let hold: Promise<void> | null = null;
     let release = () => {};
+    let ran = () => {};
+    // Resolves once the held read's query has run: a driver can send it later than it was
+    // called (node-postgres waits for a pooled connection), so the test waits for it.
+    let readRan: Promise<void> = Promise.resolve();
     const slow = {
       async execute(query: Parameters<typeof database.current.db.execute>[0]) {
         // The call that starts first is the one held, after its query ran.
         const waiting = hold;
         hold = null;
         const result = await database.current.db.execute(query);
-        if (waiting) await waiting;
+        if (waiting) {
+          ran();
+          await waiting;
+        }
         return result;
       },
     };
     const holdNextRead = () => {
+      readRan = new Promise((resolve) => {
+        ran = resolve;
+      });
       hold = new Promise((resolve) => {
         release = resolve;
       });
@@ -246,6 +256,7 @@ describe("settings", () => {
 
     holdNextRead();
     const early = guild.get("g"); // reads "!", then waits
+    await readRan;
     await guild.patch("g", { prefix: "?" });
     release();
     expect(await early).toEqual({ prefix: "!" });
@@ -255,6 +266,7 @@ describe("settings", () => {
     guild.invalidate();
     holdNextRead();
     const before = guild.get("g"); // reads "?", then waits
+    await readRan;
     await elsewhere.patch("g", { prefix: "$" });
     guild.invalidate("g"); // the other process told us
     release();
