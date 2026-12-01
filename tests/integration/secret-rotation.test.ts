@@ -417,6 +417,10 @@ describe("idempotency across a change of secret", () => {
       idempotencyWith(db.connect({ max: 5 }), after, { clock, lease: "30s" }),
     );
     const release = deferred();
+    // The one that claimed the key finishes only after every duplicate has answered: a fixed
+    // delay let slow duplicates (under parallel test files) see its stored result instead.
+    let answered = 0;
+    const safety = setTimeout(() => release.resolve(), 10_000);
     const results = await Promise.all(
       Array.from({ length: 20 }, (_, i) =>
         instances[i % instances.length]?.run(input, async () => {
@@ -424,12 +428,14 @@ describe("idempotency across a change of secret", () => {
           await release.promise;
           return { by: "rescuer" };
         }),
-      ).map(async (pending, i) => {
-        // Let every duplicate answer before the one that claimed the key finishes.
-        if (i === 19) setTimeout(() => release.resolve(), 200);
-        return pending;
-      }),
+      ).map((pending) =>
+        pending?.finally(() => {
+          answered += 1;
+          if (answered === 19) release.resolve();
+        }),
+      ),
     );
+    clearTimeout(safety);
     expect(runs).toBe(1);
     expect(results.filter((r) => r?.ok === true)).toHaveLength(1);
     expect(results.filter((r) => r?.ok === false && r.reason === "in_progress")).toHaveLength(19);
