@@ -28,7 +28,7 @@ Export the `counters` table from your schema (`const { counters } = groundworkTa
 | --- | --- | --- |
 | `name` | required | Letters, digits and `_ . : / -`, up to 128 characters. Counters with the same name share their rows. |
 | `period` | required | `"hour"`, `"day"`, `"week"` (from Monday), `"month"` or `"all"` (one all-time total). |
-| `timezone` | `"UTC"` | The IANA zone buckets start in. A day is a local day, 23 or 25 hours long when the clocks change. |
+| `timezone` | `"UTC"` | The IANA zone buckets start in, such as `"Europe/Istanbul"`. A day is a local day, 23 or 25 hours long when the clocks change, and the hour a change repeats is two buckets. Offsets such as `"+03:00"` and abbreviations such as `"CET"` are refused, since Postgres reads them differently from JavaScript; use `"Etc/GMT-3"` for a fixed UTC+3. |
 | `keep` | forever | How long to keep a bucket after it ends. `prune()` deletes it then. |
 
 Defining a counter does no I/O, so define them at module scope.

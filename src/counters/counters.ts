@@ -25,6 +25,16 @@ const MAX_TOP = 1_000;
 const PRUNE_BATCH = 5_000;
 
 const ms = (column: string) => `(extract(epoch from ${column}) * 1000)::float8`;
+const HOUR_MS = 3_600_000;
+
+/**
+ * Time zones Postgres reads the way JavaScript does: `"UTC"`, or a tzdata name with a slash.
+ * Postgres reads an offset such as `"+03:00"` the POSIX way (as UTC-3), and a name that is also
+ * an abbreviation, such as `"CET"` or `"EST"`, as a fixed offset with no summer time, while
+ * `Intl` reads both as the zone they look like. Buckets would then start at different times
+ * in the database and in the app.
+ */
+const SAFE_ZONE = /^(?:UTC|[A-Za-z][A-Za-z0-9_+-]*(?:\/[A-Za-z0-9_+-]+)+)$/;
 
 function validDate(value: unknown, label: string): string {
   if (!(value instanceof Date) || Number.isNaN(value.getTime())) {
@@ -83,6 +93,12 @@ export function createCounters(options: CountersOptions): Counters {
         counterOptions.timezone ?? "UTC",
         `timezone of counter "${name}"`,
       );
+      if (!SAFE_ZONE.test(timezone)) {
+        throw new GroundworkError(
+          "invalid_config",
+          `The timezone of counter "${name}" must be "UTC" or a name such as "Europe/Paris", not ${JSON.stringify(timezone)}: Postgres reads offsets and abbreviations differently from JavaScript.`,
+        );
+      }
       let keepMs: number | null = null;
       if (counterOptions.keep !== undefined) {
         if (period === "all") {
@@ -109,11 +125,18 @@ export function createCounters(options: CountersOptions): Counters {
           ? sql`'1970-01-01T00:00:00Z'::timestamptz`
           : sql`date_trunc(${period}::text, ${at}, ${timezone}::text)`;
       const length = period === "all" ? null : sql.raw(`interval '1 ${period}'`);
-      /** When a bucket starting at `bucket` may be pruned. Months and DST make lengths vary, so the bucket ends in local time. */
-      const expiresAt = (bucket: SQL): SQL =>
-        keepMs === null || length === null
-          ? sql`null::timestamptz`
-          : sql`((((${bucket}) at time zone ${timezone}::text) + ${length}) at time zone ${timezone}::text) + ${keepMs}::float8 * interval '1 millisecond'`;
+      /**
+       * When a bucket starting at `bucket` may be pruned. Days and longer end in local time, as
+       * months and DST make their lengths vary. An hour is an hour: in local time, the repeated
+       * hour of a DST change would end when the second one does.
+       */
+      const expiresAt = (bucket: SQL): SQL => {
+        if (keepMs === null || length === null) return sql`null::timestamptz`;
+        const keep = sql`${keepMs}::float8 * interval '1 millisecond'`;
+        return period === "hour"
+          ? sql`(${bucket}) + interval '1 hour' + ${keep}`
+          : sql`((((${bucket}) at time zone ${timezone}::text) + ${length}) at time zone ${timezone}::text) + ${keep}`;
+      };
       const range = (input: CounterRange | undefined, required: boolean): SQL[] => {
         if (period === "all") return [];
         const conditions: SQL[] = [];
@@ -197,12 +220,32 @@ export function createCounters(options: CountersOptions): Counters {
             );
             return [{ start: new Date(0), value: row ? toNumber(row.value) : 0 }];
           }
-          // Buckets are stepped in local time, so a day stays a local day across DST.
-          const rows = rowsOf<{ start: unknown; value: unknown; buckets: unknown }>(
-            await db.execute(sql`
-              with bounds as materialized (
-                select ${bucketOf(from)} as first, ${bucketOf(to)} as last
-              ),
+          if (period === "hour") {
+            // Checked here, as the hourly steps below are made before the limit applies.
+            const toMs = seriesRange.to?.getTime() ?? (clock?.now() ?? new Date()).getTime();
+            if (toMs - (seriesRange.from as Date).getTime() > (MAX_SERIES + 1) * HOUR_MS) {
+              throw new GroundworkError(
+                "invalid_argument",
+                `series covers more than ${MAX_SERIES} buckets; narrow from and to.`,
+              );
+            }
+          }
+          // Days and longer are stepped in local time, so a day stays a local day across DST.
+          // Hours are the buckets add() puts instants in, found from points every 15 minutes
+          // (every UTC offset is a multiple of that): stepping local time would merge the two
+          // hours a clock change repeats, and repeat the hour it skips.
+          const steps =
+            period === "hour"
+              ? sql`
+              steps as (
+                select candidate.start from (
+                  select date_trunc('hour', point, ${timezone}::text) as start
+                  from bounds, generate_series(bounds.first, bounds.until, interval '15 minutes') as point
+                  union select bounds.last from bounds
+                ) candidate, bounds
+                where candidate.start >= bounds.first and candidate.start <= bounds.last
+              )`
+              : sql`
               steps as (
                 select (local at time zone ${timezone}::text) as start
                 from bounds, generate_series(
@@ -210,7 +253,13 @@ export function createCounters(options: CountersOptions): Counters {
                   bounds.last at time zone ${timezone}::text,
                   ${length}
                 ) as local
-              )
+              )`;
+          const rows = rowsOf<{ start: unknown; value: unknown; buckets: unknown }>(
+            await db.execute(sql`
+              with bounds as materialized (
+                select ${bucketOf(from)} as first, ${bucketOf(to)} as last, ${to} as until
+              ),
+              ${steps}
               select ${sql.raw(ms("steps.start"))} as start, coalesce(c.value, 0) as value,
                 (select count(*) from steps)::int as buckets
               from steps

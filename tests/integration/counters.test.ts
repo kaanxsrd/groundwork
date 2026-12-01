@@ -157,6 +157,77 @@ describe("counters", () => {
     expect(row?.n).toBe(2);
   });
 
+  test("hourly series have each bucket once across DST, as add() made them", async () => {
+    const clock = createTestClock("2026-11-01T09:00:00Z");
+    const hourly = countersAt(clock).counter({
+      name: unique("hourly"),
+      period: "hour",
+      timezone: "America/New_York",
+    });
+    // 1 November 2026: 01:00 to 01:59 happens twice in New York, first in EDT, then in EST.
+    await hourly.add("u", 1, { at: new Date("2026-11-01T05:30:00Z") }); // 01:30 EDT
+    await hourly.add("u", 10, { at: new Date("2026-11-01T06:30:00Z") }); // 01:30 EST
+    const fall = await hourly.series("u", {
+      from: new Date("2026-11-01T04:00:00Z"),
+      to: new Date("2026-11-01T07:59:00Z"),
+    });
+    expect(fall.map((point) => [iso(point.start), point.value])).toEqual([
+      ["2026-11-01T04:00:00.000Z", 0],
+      ["2026-11-01T05:00:00.000Z", 1],
+      ["2026-11-01T06:00:00.000Z", 10],
+      ["2026-11-01T07:00:00.000Z", 0],
+    ]);
+    // 8 March 2026: 02:00 to 02:59 doesn't happen.
+    await hourly.add("u", 5, { at: new Date("2026-03-08T07:30:00Z") }); // 03:30 EDT
+    const spring = await hourly.series("u", {
+      from: new Date("2026-03-08T06:00:00Z"),
+      to: new Date("2026-03-08T08:00:00Z"),
+    });
+    expect(spring.map((point) => [iso(point.start), point.value])).toEqual([
+      ["2026-03-08T06:00:00.000Z", 0], // 01:00 EST
+      ["2026-03-08T07:00:00.000Z", 5], // 03:00 EDT
+      ["2026-03-08T08:00:00.000Z", 0],
+    ]);
+    // A zone half an hour off UTC, whose hours start at :30.
+    const india = countersAt(clock).counter({
+      name: unique("india"),
+      period: "hour",
+      timezone: "Asia/Kolkata",
+    });
+    await india.add("u", 2, { at: new Date("2026-11-01T08:45:00Z") });
+    const points = await india.series("u", {
+      from: new Date("2026-11-01T07:45:00Z"),
+      to: new Date("2026-11-01T08:45:00Z"),
+    });
+    expect(points.map((point) => [iso(point.start), point.value])).toEqual([
+      ["2026-11-01T07:30:00.000Z", 0],
+      ["2026-11-01T08:30:00.000Z", 2],
+    ]);
+  });
+
+  test("zones Postgres reads differently from JavaScript are refused", async () => {
+    const counters = countersAt(createTestClock("2026-12-01T12:00:00Z"));
+    // Postgres reads "+03:00" as UTC-3 and "CET" as +01:00 all year; JavaScript doesn't.
+    for (const timezone of ["+03:00", "+0300", "CET", "EET", "EST", "MST"]) {
+      expect(
+        await codeOf(() => counters.counter({ name: unique("zone"), period: "day", timezone })),
+      ).toBe("invalid_config");
+    }
+    for (const timezone of ["UTC", "Etc/UTC", "Etc/GMT-3", "Europe/Paris"]) {
+      expect(counters.counter({ name: unique("zone"), period: "day", timezone }).timezone).toBe(
+        timezone,
+      );
+    }
+    // Etc/GMT-3 is UTC+3 to both.
+    const plus3 = counters.counter({ name: unique("plus3"), period: "day", timezone: "Etc/GMT-3" });
+    await plus3.add("u", 1, { at: new Date("2026-12-01T22:30:00Z") });
+    const [day] = await plus3.series("u", {
+      from: new Date("2026-12-01T22:30:00Z"),
+      to: new Date("2026-12-01T22:30:00Z"),
+    });
+    expect(day && iso(day.start)).toBe("2026-12-01T21:00:00.000Z");
+  });
+
   test("bad options and arguments are refused", async () => {
     const counters = countersAt(createTestClock("2026-12-01T12:00:00Z"));
     for (const options of [
