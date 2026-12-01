@@ -810,7 +810,7 @@ Add one line per decision: `YYYY-MM-DD: decision, and why`.
   **Known and not fixed**, each unproven or out of reach: a key-prefix collision during `apiKeys.create` inside a caller's transaction aborts it instead of retrying (48 random bits); `rotate()` without `tx` stays made if its audit write fails, and the new key is never shown; a job's `delay` counts from the start of the caller's transaction; and the rate limiter has no single probe after a store outage, so every request in the second after each 5s break waits the full timeout.
 - 2026-11-27: **A third fresh review, of the branch's own changes**, proved four bugs, each now with a test that failed before its fix:
   1. A Postgres peek always said `allowed: true`, even over a lowered limit, while memory and Redis said `false`. It now decides from the row it read, with the same `fits` as the other stores.
-  2. Identifiers still threw on ` `: an API key's `ownerId`, an audit entry's `actor.type` and `entity.type`, and an idempotency `scope`.
+  2. Identifiers still threw on `\u0000`: an API key's `ownerId`, an audit entry's `actor.type` and `entity.type`, and an idempotency `scope`.
   3. Cleaning identifiers broke lookups, since a filter with the original value didn't match what was stored.
   Both now follow one rule: free text is cleaned, identifiers (ids, types, scopes, owner ids, request ids, IPs, `dedupeKey`) are refused with `invalid_argument` in writes and in filters, through `storableId()`.
   4. `jobsRoute(gw)` without options threw a raw `TypeError`; it's `invalid_config` again.
