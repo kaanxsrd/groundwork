@@ -160,27 +160,26 @@ The second delivery gets the first one's stored result instead of running again.
 
 ## Moderation cases and dashboard changes
 
-Record who did what in the same transaction as the change, with the fields that changed:
+Record who did what in the same transaction as the change:
 
 ```ts
-import { diff } from "@vantedev/groundwork/audit";
-
 await db.transaction(async (tx) => {
-  const before = await settings.get(guildId, tx);
-  const after = await settings.patch(guildId, patch, tx);
+  const ban = await createBan(tx, { guildId, userId, reason, moderatorId });
   await gw.audit.record(
     {
-      actor: { type: "user", id: dashboardUserId },
-      action: "settings.update",
-      entity: { type: "guild", id: guildId },
-      changes: diff(before, after),
+      actor: { type: "user", id: moderatorId },
+      action: "member.ban",
+      entity: { type: "member", id: userId },
+      metadata: { guildId, reason, until: ban.until },
     },
     { tx },
   );
 });
 
-const history = await gw.audit.query({ entity: { type: "guild", id: guildId }, limit: 50 });
+const cases = await gw.audit.query({ entity: { type: "member", id: userId }, limit: 50 });
 ```
+
+Changes made through [`gw.settings`](#guild-settings) are recorded for you, with the fields that changed, since the setup above declares `settings.update` and `settings.reset`. Pass `{ actor, tx }` to `patch`, and read a guild's history with `gw.audit.query({ entity: { type: "settings", id: `guild:${guildId}` } })`.
 
 Secrets in `changes` and `metadata` are redacted before they're stored.
 
@@ -229,9 +228,14 @@ if (raid.tripped) await member.timeout(10 * 60_000, "Raid protection");
 
 ## Webhooks to your users' servers
 
-For "tell my server when a giveaway ends", [webhooks](webhooks.md) are queued with the change that causes them, signed the Standard Webhooks way, and retried for a day:
+For "tell my server when a giveaway ends", [webhooks](webhooks.md) are queued with the change that causes them, signed the Standard Webhooks way, and retried for a day. Add `webhooks` to `createGroundwork`, with a `resolve` that reads the endpoint from your table:
 
 ```ts
+export const gw = createGroundwork({
+  // …as above
+  webhooks: { resolve: (id) => findWebhookEndpoint(id), onFailure: disableEndpointIfGone },
+});
+
 await gw.webhooks.send(guild.webhookEndpointId, { type: "giveaway.ended", data: { giveawayId, winners } }, { tx });
 ```
 

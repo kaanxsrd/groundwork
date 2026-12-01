@@ -58,12 +58,15 @@ export interface WebhooksOptions {
    */
   readonly backoff?: BackoffOptions | undefined;
   /**
-   * Called with each endpoint URL before it's used; return `false` to refuse it. Endpoints your
-   * users enter can point at your own network (see docs/webhooks.md). Only `http:` and `https:`
-   * pass in any case.
+   * Called with each endpoint URL before it's used; return `false` to refuse it. Only `http:` and
+   * `https:` pass in any case. For rules on the URL itself: a DNS check here can't stop DNS
+   * rebinding, since `fetch` looks the host up again (see docs/webhooks.md).
    */
   readonly checkUrl?: ((url: URL) => boolean | Promise<boolean>) | undefined;
-  /** Called once when a message is given up on: to tell its owner, or to disable the endpoint. */
+  /**
+   * Called when a message is given up on: to tell its owner, or to disable the endpoint. Once,
+   * except that a worker stopping at that very moment can make it run again.
+   */
   readonly onFailure?: ((failure: WebhookFailure) => void | Promise<void>) | undefined;
   /** Defaults to `"groundwork-webhooks"`. */
   readonly userAgent?: string | undefined;

@@ -5,7 +5,8 @@ import { GroundworkError } from "../internal/errors.ts";
 import type { VerifyWebhookOptions, WebhookVerifyResult } from "./types.ts";
 
 const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
-const MIN_SECRET_BYTES = 16;
+/** The specification's range for a secret's length. */
+const MIN_SECRET_BYTES = 24;
 const MAX_SECRET_BYTES = 64;
 
 /**
@@ -29,7 +30,8 @@ export function secretKey(secret: unknown): Buffer {
   return key;
 }
 
-function secretsOf(secret: unknown): Buffer[] {
+/** The key bytes of one secret or a list of 1 to 10, as an endpoint gives them. */
+export function secretKeys(secret: unknown): Buffer[] {
   const list = typeof secret === "string" ? [secret] : Array.isArray(secret) ? secret : [];
   if (list.length === 0 || list.length > 10) {
     throw new GroundworkError("invalid_argument", "Give 1 to 10 webhook secrets.");
@@ -45,8 +47,15 @@ export function signWebhook(options: {
   readonly body: string;
   readonly secret: string | readonly string[];
 }): string {
+  if (typeof options.id !== "string" || options.id === "" || options.id.includes(".")) {
+    // The signed text is id.timestamp.body: an id with a dot could be read two ways.
+    throw new GroundworkError(
+      "invalid_argument",
+      "A webhook id is a non-empty string without dots.",
+    );
+  }
   const signed = `${options.id}.${options.timestamp}.${options.body}`;
-  return secretsOf(options.secret)
+  return secretKeys(options.secret)
     .map((key) => `v1,${hmacSha256(key, signed).toString("base64")}`)
     .join(" ");
 }
@@ -73,7 +82,7 @@ function header(headers: VerifyWebhookOptions["headers"], name: string): string 
  * ```
  */
 export function verifyWebhook(options: VerifyWebhookOptions): WebhookVerifyResult {
-  const keys = secretsOf(options.secret);
+  const keys = secretKeys(options.secret);
   const toleranceMs = parseDuration(options.tolerance ?? "5m", { label: "tolerance", minMs: 1000 });
   const id = header(options.headers, "webhook-id");
   const stamp = header(options.headers, "webhook-timestamp");

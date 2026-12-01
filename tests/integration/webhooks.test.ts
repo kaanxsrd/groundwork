@@ -162,7 +162,10 @@ describe("webhooks", () => {
     endpoints.set("private", { url: "http://10.0.0.1/", secret: SECRET });
     endpoints.set("ftp", { url: "ftp://c.example/", secret: SECRET });
     endpoints.set("badsecret", { url: "https://c.example/", secret: "whsec_short" });
-    for (const endpoint of ["down", "gone", "deleted", "private", "ftp", "badsecret"]) {
+    endpoints.set("nosecret", { url: "https://c.example/", secret: [] });
+    endpoints.set("toomany", { url: "https://c.example/", secret: Array(11).fill(SECRET) });
+    const all = ["down", "gone", "deleted", "private", "ftp", "badsecret", "nosecret", "toomany"];
+    for (const endpoint of all) {
       await webhooks.send(endpoint, { type: "ping", data: null });
     }
     await jobs.runOnce();
@@ -174,7 +177,9 @@ describe("webhooks", () => {
       ["down", "attempts"],
       ["ftp", "invalid_endpoint"],
       ["gone", "gone"],
+      ["nosecret", "invalid_endpoint"],
       ["private", "invalid_endpoint"],
+      ["toomany", "invalid_endpoint"],
     ]);
     expect(failures.find((failure) => failure.endpointId === "down")).toMatchObject({
       attempt: 2,
@@ -250,6 +255,8 @@ describe("webhooks", () => {
       () => webhooks.send("", { type: "ping", data: null }),
       () => webhooks.send("ep_1", { type: "has space", data: null }),
       () => webhooks.send("ep_1", { type: "ping", data: null, id: "bad id" }),
+      // The signed text is id.timestamp.body, so an id with a dot could be read two ways.
+      () => webhooks.send("ep_1", { type: "ping", data: null, id: "evt.1764590000" }),
       () => webhooks.send("ep\u0000", { type: "ping", data: null }),
       () => webhooks.sendMany("ep_1" as never, { type: "ping", data: null }),
     ]) {

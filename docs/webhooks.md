@@ -51,7 +51,7 @@ The request is a `POST` with this JSON body, and `content-type`, `webhook-id`, `
 
 An answer from 200 to 299 is a delivery. Anything else is a failed attempt, retried after 5 seconds, 5 minutes, 30 minutes, 2 hours, 5 hours, 10 hours and 10 hours: 8 attempts in about a day (`maxAttempts` and `backoff` change that). An attempt gets 15 seconds to answer (`timeout`, up to 5 minutes). Redirects aren't followed: they count as failures.
 
-A message is given up on, and `onFailure` called once with `{ endpointId, id, type, reason, message, attempt }`, when:
+A message is given up on, and `onFailure` called with `{ endpointId, id, type, reason, message, attempt }`, when the following happens. It's called once, except that a worker stopping at that very moment can make it run again, so make what it does safe to repeat (disabling an endpoint twice is harmless).
 
 | `reason` | |
 | --- | --- |
@@ -60,7 +60,7 @@ A message is given up on, and `onFailure` called once with `{ endpointId, id, ty
 | `no_endpoint` | `resolve` returned nothing. |
 | `invalid_endpoint` | The URL isn't `http:` or `https:`, `checkUrl` refused it, or the secret isn't a valid `whsec_…` secret. |
 
-Each delivery is a job of type `groundwork.webhook`, so `gw.jobs.get(sent.jobId)` shows its attempts, its last error and its result (`{ delivered, status, reason }`), and `gw.jobs.list({ type: "groundwork.webhook", status: "failed" })` lists the failures for a dashboard. Errors never include the URL, which can hold a token.
+Each delivery is a job of type `groundwork.webhook`, so `gw.jobs.get(sent.jobId)` shows its attempts, its last error and its result (`{ delivered, status, reason }`). A message whose attempts ran out is a `failed` job. One given up on at once (`gone`, `no_endpoint`, `invalid_endpoint`) is a `completed` job whose result has `delivered: false`, since there was nothing to retry. For a dashboard of failures, record them in `onFailure`. Errors never include the URL, which can hold a token.
 
 Messages to one endpoint aren't delivered in order: a retried message arrives after newer ones. Receivers should order by the body's `timestamp` when it matters.
 
@@ -69,16 +69,30 @@ Messages to one endpoint aren't delivered in order: a retried message arrives af
 When users register their own endpoint URLs, a URL can point inside your network: `http://169.254.169.254/` (a cloud metadata service), `http://localhost:6379/`, an internal admin page. groundwork only allows `http:` and `https:`. Check the rest yourself:
 
 - When a URL is registered, require `https:`, resolve its host, and refuse private, loopback and link-local addresses.
-- Pass `checkUrl` to check again at delivery, since a host's DNS can change after it was registered:
+- `checkUrl` runs before each delivery, for rules on the URL itself: `https:` only, a list of allowed hosts, no IP literals. It can't make a DNS check safe: `fetch` looks the host up again afterwards, and a host that answers with a public address for the check and a private one for `fetch` (DNS rebinding) gets through.
+- To check the address actually connected to, pass a `fetch` whose DNS lookup refuses private addresses. On Node, with undici:
 
 ```ts
-webhooks: {
-  resolve,
-  checkUrl: async (url) => url.protocol === "https:" && (await resolvesToPublicAddresses(url.hostname)),
-},
+import { lookup } from "node:dns";
+import { Agent, fetch as undiciFetch } from "undici";
+
+const dispatcher = new Agent({
+  connect: {
+    lookup: (hostname, options, callback) =>
+      lookup(hostname, { ...options, all: true }, (error, addresses) => {
+        if (error) return callback(error, []);
+        if (addresses.some((address) => isPrivate(address.address))) {
+          return callback(new Error("private address"), []);
+        }
+        callback(null, addresses);
+      }),
+  },
+});
+
+webhooks: { resolve, fetch: (url, init) => undiciFetch(url, { ...init, dispatcher }) },
 ```
 
-- Send from a network that can't reach your internal services, if you can.
+- Best of all, send from a network that can't reach your internal services.
 
 ## Receiving
 

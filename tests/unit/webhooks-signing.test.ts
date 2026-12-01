@@ -109,10 +109,18 @@ describe("webhook signing", () => {
     expect(verify(headersFor(signed), bad)).toMatchObject({ reason: "invalid_body" });
   });
 
-  test("secrets are base64 of 16 to 64 bytes", () => {
+  test("ids with a dot are refused, as the signed text is id.timestamp.body", () => {
+    expect(codeOf(() => signWebhook({ ...SPEC, id: "evt.1764590000" }))).toBe("invalid_argument");
+  });
+
+  test("secrets are base64 of 24 to 64 bytes", () => {
     const secret = generateWebhookSecret();
     expect(secret).toMatch(/^whsec_[A-Za-z0-9+/]{43}=$/);
+    const sixteen = `whsec_${Buffer.alloc(16, 1).toString("base64")}`;
+    const twentyFour = `whsec_${Buffer.alloc(24, 1).toString("base64")}`;
+    expect(signWebhook({ ...SPEC, secret: twentyFour })).toMatch(/^v1,/);
     for (const bad of [
+      sixteen,
       "",
       "whsec_",
       "whsec_short",

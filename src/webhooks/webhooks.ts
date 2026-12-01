@@ -3,7 +3,7 @@ import { parseDuration } from "../internal/duration.ts";
 import { GroundworkError, isGroundworkError } from "../internal/errors.ts";
 import { storableId } from "../internal/text.ts";
 import type { JobContext, JobFailure } from "../jobs/types.ts";
-import { secretKey, signWebhook } from "./signing.ts";
+import { secretKeys, signWebhook } from "./signing.ts";
 import type {
   WebhookDelivery,
   WebhookEndpoint,
@@ -16,7 +16,8 @@ import type {
 } from "./types.ts";
 
 const JOB_TYPE = "groundwork.webhook";
-const ID = /^[A-Za-z0-9_.:-]{1,200}$/;
+/** No dots: the signed text is id.timestamp.body, so a dot in the id could be read two ways. */
+const ID = /^[A-Za-z0-9_:-]{1,200}$/;
 const TYPE = /^[A-Za-z0-9_.:/-]{1,200}$/;
 const DEFAULT_DELAYS = ["5s", "5m", "30m", "2h", "5h", "10h", "10h"] as const;
 const MAX_TIMEOUT_MS = 5 * 60_000;
@@ -153,11 +154,7 @@ export function createWebhooks(options: WebhooksOptions): Webhooks {
       throw new GiveUp("invalid_endpoint", "checkUrl refused the endpoint's URL.");
     }
     try {
-      for (const secret of typeof endpoint.secret === "string"
-        ? [endpoint.secret]
-        : endpoint.secret) {
-        secretKey(secret);
-      }
+      secretKeys(endpoint.secret);
     } catch (error) {
       throw new GiveUp("invalid_endpoint", error instanceof Error ? error.message : String(error));
     }
@@ -243,7 +240,7 @@ export function createWebhooks(options: WebhooksOptions): Webhooks {
     if (typeof id !== "string" || !ID.test(id)) {
       throw new GroundworkError(
         "invalid_argument",
-        "A webhook id is 1 to 200 letters, digits or _ . : -.",
+        "A webhook id is 1 to 200 letters, digits or _ : - (no dots).",
       );
     }
     return { id, type: message.type, timestamp: now().toISOString(), data: message.data ?? null };
