@@ -280,7 +280,7 @@ A request handler. `extras` holds what the wrappers around it found: `apiKey` in
 
 ### HttpRoute
 
-> **HttpRoute**\<`TExtras`\> = (`request`, `extras`) => `Promise`\<`Response`\>
+> **HttpRoute**\<`TExtras`\> = (`request`, `extras?`) => `Promise`\<`Response`\>
 
 What the wrappers return: a handler for `Bun.serve`, `Deno.serve`, Hono (`c.req.raw`) or any
 server that speaks `Request` and `Response`. A second argument reaches the handler's `extras`
@@ -298,7 +298,7 @@ only when it's a plain object, so Bun's `server` or a framework's context isn't 
 
 `Request`
 
-##### extras
+##### extras?
 
 `TExtras`
 

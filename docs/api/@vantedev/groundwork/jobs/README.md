@@ -64,6 +64,10 @@ Defaults to `{ base: "5s", max: "1m" }`.
 
 > `readonly` **cron**: `string`
 
+##### every?
+
+> `readonly` `optional` **every?**: `undefined`
+
 ##### maxAttempts?
 
 > `readonly` `optional` **maxAttempts?**: `number`
@@ -911,11 +915,11 @@ Runs due jobs and schedules until none are left or `budget` runs out. For cron a
 
 ##### schedule()
 
-###### Call Signature
-
 > **schedule**(`name`, `options`, `run`): `void`
 
-Runs `run` every `every`, once per tick across all instances, as a job (with retries and history).
+Runs `run` every `every`, or on each cron slot in `timezone`, once per tick across all
+instances, as a job (with retries and history). A cron slot missed while nothing was running
+runs once when a worker is back, with `scheduledAt` the slot itself.
 
 ###### Parameters
 
@@ -925,33 +929,7 @@ Runs `run` every `every`, once per tick across all instances, as a job (with ret
 
 ###### options
 
-[`ScheduleOptions`](#scheduleoptions)
-
-###### run
-
-(`context`) => `unknown`
-
-###### Returns
-
-`void`
-
-###### Call Signature
-
-> **schedule**(`name`, `options`, `run`): `void`
-
-Runs `run` on each cron slot, in `timezone`, once per slot across all instances, as a job.
-A slot missed while nothing was running runs once when a worker is back, with `scheduledAt`
-the slot itself.
-
-###### Parameters
-
-###### name
-
-`string`
-
-###### options
-
-[`CronScheduleOptions`](#cronscheduleoptions)
+[`ScheduleOptions`](#scheduleoptions) \| [`CronScheduleOptions`](#cronscheduleoptions)
 
 ###### run
 
@@ -1314,6 +1292,10 @@ The cron schedule's time zone, or `null` for an `every` schedule.
 > `readonly` `optional` **backoff?**: [`BackoffOptions`](#backoffoptions)
 
 Defaults to `{ base: "5s", max: "1m" }`.
+
+##### cron?
+
+> `readonly` `optional` **cron?**: `undefined`
 
 ##### every
 
