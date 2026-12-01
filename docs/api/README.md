@@ -12,4 +12,5 @@
 - [@vantedev/groundwork/next](@vantedev/groundwork/next.md)
 - [@vantedev/groundwork/rate-limit](@vantedev/groundwork/rate-limit.md)
 - [@vantedev/groundwork/schema](@vantedev/groundwork/schema.md)
+- [@vantedev/groundwork/settings](@vantedev/groundwork/settings.md)
 - [@vantedev/groundwork/testing](@vantedev/groundwork/testing.md)

@@ -367,6 +367,13 @@ Counters per subject in time buckets, with series and leaderboards.
 
 > `readonly` **rateLimit**: [`RateLimiter`](groundwork/rate-limit.md#ratelimiter)
 
+##### settings
+
+> `readonly` **settings**: [`Settings`](groundwork/settings.md#settings)
+
+Settings per scope over defaults, changed by merging patches. Changes are recorded in the
+audit log when `audit.actions` includes `"settings.update"`.
+
 ***
 
 ### GroundworkDatabase
@@ -644,6 +651,27 @@ derived from it with HKDF, never the secret itself.
 Pass a function to read it on first use instead, for example when the environment isn't set
 during `next build`, or in a worker that only runs jobs: `secret: () => env.GROUNDWORK_SECRET`.
 
+##### settings?
+
+> `readonly` `optional` **settings?**: `object`
+
+###### onChange?
+
+> `readonly` `optional` **onChange?**: (`change`) => `void` \| `Promise`\<`void`\>
+
+Called after every settings change, after it's recorded in the audit log: to tell other
+processes to drop their cached copy, say.
+
+###### Parameters
+
+###### change
+
+[`SettingsChange`](groundwork/settings.md#settingschange)
+
+###### Returns
+
+`void` \| `Promise`\<`void`\>
+
 ##### tables
 
 > `readonly` **tables**: `object`
@@ -678,6 +706,10 @@ Modules whose table is missing throw when you first use them.
 ###### rateLimits?
 
 > `readonly` `optional` **rateLimits?**: [`RateLimitsTable`](groundwork/schema.md#ratelimitstable)
+
+###### settings?
+
+> `readonly` `optional` **settings?**: [`SettingsTable`](groundwork/schema.md#settingstable)
 
 ***
 

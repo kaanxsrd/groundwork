@@ -56,6 +56,10 @@ import type { CountersTable } from "./schema/counters.ts";
 import type { IdempotencyKeysTable } from "./schema/idempotency-keys.ts";
 import type { JobSchedulesTable, JobsTable } from "./schema/jobs.ts";
 import type { RateLimitsTable } from "./schema/rate-limits.ts";
+import type { SettingsTable } from "./schema/settings.ts";
+import { settingsAuditEvent } from "./settings/audit.ts";
+import { createSettings } from "./settings/settings.ts";
+import type { Settings, SettingsChange } from "./settings/types.ts";
 
 export type { Clock } from "./internal/clock.ts";
 export type { PreviousSecretsSource, Secret, SecretSource } from "./internal/crypto.ts";
@@ -91,6 +95,7 @@ export interface GroundworkOptions<
     readonly jobSchedules?: JobSchedulesTable | undefined;
     readonly idempotencyKeys?: IdempotencyKeysTable | undefined;
     readonly counters?: CountersTable | undefined;
+    readonly settings?: SettingsTable | undefined;
   };
   /**
    * At least 32 bytes. Changing it invalidates every API key and resets every rate limit. Reusing
@@ -183,6 +188,15 @@ export interface GroundworkOptions<
         readonly countersPrune?: boolean | undefined;
       }
     | undefined;
+  readonly settings?:
+    | {
+        /**
+         * Called after every settings change, after it's recorded in the audit log: to tell other
+         * processes to drop their cached copy, say.
+         */
+        readonly onChange?: ((change: SettingsChange) => void | Promise<void>) | undefined;
+      }
+    | undefined;
   readonly idempotency?:
     | {
         /** How long a completed response is replayed. Defaults to `"24h"`. */
@@ -210,6 +224,11 @@ export interface Groundwork<
   readonly idempotency: Idempotency;
   /** Counters per subject in time buckets, with series and leaderboards. */
   readonly counters: Counters;
+  /**
+   * Settings per scope over defaults, changed by merging patches. Changes are recorded in the
+   * audit log when `audit.actions` includes `"settings.update"`.
+   */
+  readonly settings: Settings;
 }
 
 /** Wires every module to one database, one secret, one logger and one clock. */
@@ -380,6 +399,43 @@ export function createGroundwork<
     return created;
   }
 
+  let settings: Settings | undefined;
+  function getSettings(): Settings {
+    if (settings) return settings;
+    if (tables.settings === undefined) throw missingTable("settings", "settings");
+    // Changes are recorded in the audit log when the app declared "settings.update" among its
+    // actions (and "settings.reset" to record resets as such), in the change's transaction when
+    // it had one. Opt-in, so gw.audit's types stay exactly the app's.
+    const declared = new Set<string>(options.audit?.actions ?? []);
+    const auditLog =
+      declared.has("settings.update") && tables.auditLog !== undefined ? getAudit() : undefined;
+    const entityTypes = options.audit?.entityTypes as readonly string[] | undefined;
+    if (auditLog && entityTypes !== undefined && !entityTypes.includes("settings")) {
+      throw new GroundworkError(
+        "invalid_config",
+        'Recording settings changes needs "settings" in audit.entityTypes, next to "settings.update" in audit.actions.',
+      );
+    }
+    const userOnChange = options.settings?.onChange;
+    settings = createSettings({
+      db,
+      table: tables.settings,
+      clock,
+      onChange: async (change) => {
+        if (auditLog) {
+          const event = settingsAuditEvent(change);
+          const action =
+            event.action === "settings.reset" && !declared.has("settings.reset")
+              ? "settings.update"
+              : event.action;
+          await auditLog.record({ ...event, action } as never, { tx: change.tx });
+        }
+        if (userOnChange) await userOnChange(change);
+      },
+    });
+    return settings;
+  }
+
   let counters: Counters | undefined;
   function getCounters(): Counters {
     if (counters) return counters;
@@ -422,6 +478,9 @@ export function createGroundwork<
     },
     get counters() {
       return getCounters();
+    },
+    get settings() {
+      return getSettings();
     },
   };
 }
