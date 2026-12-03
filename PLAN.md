@@ -853,7 +853,7 @@ Add one line per decision: `YYYY-MM-DD: decision, and why`.
   11. **Webhook ids with dots:** an id with a dot made the signed text ambiguous (the specification forbids them). They're refused, and secrets need the specification's 24 bytes.
   **Docs:**
   - Given-up webhooks are `completed` jobs, not `failed` ones.
-  - `checkUrl` can't stop DNS rebinding, so docs/webhooks.md shows a `fetch` that checks the address it connects to.
+  - `checkUrl` can't stop DNS rebinding, so docs/webhooks.md shows a `fetch` that checks the address it connects to. Its first version was never run and had a hole: a URL holding an IP address skips the DNS lookup, so `http://127.0.0.1/` got through. Found and fixed on 2026-12-03, before the tag, by running the page's own code against a local server. It works on Node. Bun's built-in `undici` ignores `dispatcher`, so there it protects nothing, and the page says so.
   - `onFailure` can run twice if a worker stops at that moment.
   - docs/next.md's `cost` came from a client header, which a cost of 0 bypasses.
   - The bots guide sends webhooks without configuring them, and its moderation example would have duplicated `gw.settings`' audit entries.

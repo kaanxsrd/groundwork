@@ -70,29 +70,60 @@ When users register their own endpoint URLs, a URL can point inside your network
 
 - When a URL is registered, require `https:`, resolve its host, and refuse private, loopback and link-local addresses.
 - `checkUrl` runs before each delivery, for rules on the URL itself: `https:` only, a list of allowed hosts, no IP literals. It can't make a DNS check safe: `fetch` looks the host up again afterwards, and a host that answers with a public address for the check and a private one for `fetch` (DNS rebinding) gets through.
-- To check the address actually connected to, pass a `fetch` whose DNS lookup refuses private addresses. On Node, with undici:
+- To check the address actually connected to, pass a `fetch` whose DNS lookup refuses anything that isn't public, **and** refuse URLs that hold an IP address: those never reach the lookup. On Node, with `npm install undici`:
 
 ```ts
 import { lookup } from "node:dns";
+import { BlockList, isIP, type LookupFunction } from "node:net";
 import { Agent, fetch as undiciFetch } from "undici";
 
-const dispatcher = new Agent({
-  connect: {
-    lookup: (hostname, options, callback) =>
-      lookup(hostname, { ...options, all: true }, (error, addresses) => {
-        if (error) return callback(error, []);
-        if (addresses.some((address) => isPrivate(address.address))) {
-          return callback(new Error("private address"), []);
-        }
-        callback(null, addresses);
-      }),
-  },
-});
+const internal = new BlockList(); // IPv4 ranges that aren't public
+internal.addSubnet("0.0.0.0", 8);
+internal.addSubnet("10.0.0.0", 8);
+internal.addSubnet("100.64.0.0", 10);
+internal.addSubnet("127.0.0.0", 8);
+internal.addSubnet("169.254.0.0", 16); // cloud metadata
+internal.addSubnet("172.16.0.0", 12);
+internal.addSubnet("192.0.0.0", 24);
+internal.addSubnet("192.168.0.0", 16);
+internal.addSubnet("198.18.0.0", 15);
+internal.addSubnet("224.0.0.0", 3);
+const publicV6 = new BlockList(); // the only public IPv6 range; mapped IPv4 is outside it
+publicV6.addSubnet("2000::", 3, "ipv6");
+const tunnels = new BlockList(); // IPv6 that carries an IPv4 address
+tunnels.addSubnet("2001::", 32, "ipv6");
+tunnels.addSubnet("2002::", 16, "ipv6");
 
-webhooks: { resolve, fetch: (url, init) => undiciFetch(url, { ...init, dispatcher }) },
+const isPublic = (address: string) =>
+  isIP(address) === 4
+    ? !internal.check(address)
+    : publicV6.check(address, "ipv6") && !tunnels.check(address, "ipv6");
+
+const publicOnly: LookupFunction = (hostname, options, callback) =>
+  lookup(hostname, { ...options, all: true }, (error, addresses) => {
+    const [first] = addresses ?? [];
+    if (error || !first) return callback(error ?? new Error("No address"), []);
+    if (!addresses.every(({ address }) => isPublic(address))) {
+      return callback(new Error("Not a public address"), []);
+    }
+    if (options.all) callback(null, addresses);
+    else callback(null, first.address, first.family);
+  });
+const dispatcher = new Agent({ connect: { lookup: publicOnly } });
+
+export const safeWebhooks = {
+  // Every spelling of an IPv4 address (2130706433, 0x7f.1) is 127.0.0.1 in url.hostname.
+  checkUrl: (url: URL) =>
+    url.protocol === "https:" && isIP(url.hostname.replace(/^\[|\]$/g, "")) === 0,
+  fetch: (url: URL, init: RequestInit) =>
+    undiciFetch(url, { ...init, dispatcher } as never) as unknown as Promise<Response>,
+};
+// webhooks: { resolve, ...safeWebhooks }
 ```
 
-- Best of all, send from a network that can't reach your internal services.
+  **This doesn't work on Bun.** Bun replaces `undici` with its own, which ignores `dispatcher`, so the lookup never runs and a host name that resolves to a private address is reached, without an error. On Bun, deliver from a worker that runs on Node, or through a network that can't reach anything internal.
+
+- Best of all, whatever the runtime, send from a network that can't reach your internal services.
 
 ## Receiving
 

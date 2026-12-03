@@ -239,6 +239,8 @@ export const gw = createGroundwork({
 await gw.webhooks.send(guild.webhookEndpointId, { type: "giveaway.ended", data: { giveawayId, winners } }, { tx });
 ```
 
+If guild owners enter these URLs themselves, read [Endpoints your users enter](webhooks.md#endpoints-your-users-enter) first: a URL can point into your own network, and the check that stops it on Node doesn't work on Bun.
+
 ## API keys for the bot's API
 
 One shared token can't be scoped, rotated or rate-limited per client. [API keys](api-keys.md) can: create a key per dashboard or integration with only the scopes it needs, rotate with a grace period, and give each its own rate limit. The [HTTP helpers](http.md) wrap `Bun.serve` routes, and their page has a [tRPC middleware](http.md#trpc).
