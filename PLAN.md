@@ -860,6 +860,8 @@ Add one line per decision: `YYYY-MM-DD: decision, and why`.
   **Not changed:**
   - The default webhook backoff has no jitter, and `Retry-After` is ignored. Both are recommendations in the specification, not requirements.
   - Settings writes without `tx` are stored before they're audited, as API-key changes are. The docs say so.
+- 2026-12-03: **Published 1.1.0** through trusted publishing, with provenance (shasum `c37ff820…`, `gitHead` `7c9a5f8`, SLSA v1), after the owner approved the `npm` environment.
+- 2026-12-03: **Published 1.2.0** the same way (shasum `e34b2f2a…`, `gitHead` `79338bf`, SLSA v1). With the owner's approval, `feat/1.2` was merged into `main`, versioned with `changeset version`, and pushed. The first CI run on `main` failed on a settings cache test that assumed its held query had already run (`b93f908` fixed the test). On `79338bf` all 11 CI jobs passed. The annotated `v1.2.0` tag was pushed only after 1.1.0 was on npm, as `latest` goes to whichever version publishes last. A fresh install from npm on Node 24 loads all 14 subpaths, passes the smoke test's Postgres and type checks, and `npm audit signatures` verifies the attestation. npm served the version about six minutes after the release job turned green ("Your package is being processed"), so a 404 right after a release isn't a failed one. vante.app and VaultDrop are on 1.0.0: the owner merged both upgrades (vante.app #7, VaultDrop #23) on 2026-11-30.
 
 ## 11. Alternatives check (2026-11-19)
 

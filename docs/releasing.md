@@ -52,7 +52,7 @@ For a new major, also point `examples/next-app/package.json` at it (`^2.0.0`) in
 
 The workflow refuses to publish when the tag and version differ, when changesets are left over, when the example's range is stale, or while `drizzle-orm` or `drizzle-kit` in `package.json` is a prerelease. CI can pass on a Drizzle release candidate, but users get Drizzle from npm's `latest` tag.
 
-Approve the run under **Actions → Release**. Then check the package page and that `npm view @vantedev/groundwork version` shows the new version.
+Approve the run under **Actions → Release**. Then check the package page and that `npm view @vantedev/groundwork version` shows the new version. npm can take several minutes to serve a version after the run turns green, and answers 404 until then (1.2.0 took about six).
 
 ## Versions
 
