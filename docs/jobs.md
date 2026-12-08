@@ -145,6 +145,34 @@ const summary = await gw.jobs.runOnce({ budget: "10s", concurrency: 4 });
 
 `runOnce` processes due jobs and schedules until nothing is due or the budget is spent, then waits for running jobs to finish. Use it from cron, from an HTTP route, or right after a request (vante.app's "kick"), for example in Next.js `after()`. Keep job timeouts below your platform's request limit.
 
+### Waking workers at once
+
+By default an idle worker looks for jobs every second: a new job waits up to a second, and an idle worker sends a query every second, over 86,000 a day. With `notify`, enqueueing wakes it instead, through Postgres `LISTEN`/`NOTIFY`:
+
+```ts
+const gw = createGroundwork({ db, tables, secret, jobs: { notify: true } });
+await gw.jobs.work({ signal }); // starts new jobs within milliseconds, and polls every 30 seconds
+```
+
+- **Enqueueing** (`enqueue`, `enqueueMany`, a replace, `retry`, `trigger`) sends a notification with the job's type, in the same statement. Inside your transaction, Postgres sends it when the transaction commits, and never if it rolls back. A duplicate that `dedupeKey` turned away sends none.
+- **`work()`** listens on a connection of its own. While it listens, an idle worker sleeps until a notification for a type it runs, or until the next delayed job, retry, lease or schedule is due (it asks the database when that is), or until `pollInterval` passes, whichever comes first. `pollInterval` is only a safety net then, and defaults to `"30s"`.
+- **When it can't listen**, it polls as it does without `notify`, every `pollInterval` (default `"1s"`): until the connection is up, while it reconnects, and for good if the client can't listen at all (it logs a warning once). When it listens again, it looks for jobs at once, as notifications sent meanwhile went to no one. A notification only wakes a worker, which then claims as usual, so a lost one can delay a job until the next poll, but never lose it.
+- **Set `notify` on every process** that enqueues or runs jobs. One that enqueues without it sends nothing, and workers find its jobs at their next poll.
+
+It needs a driver that can listen:
+
+| Driver | Listens |
+| --- | --- |
+| `postgres` (postgres-js) | Yes, on one extra connection it reconnects itself. |
+| `Bun.SQL` | Yes, on one extra connection it reconnects itself, in Bun versions whose `SQL` has `listen()`. |
+| `pg` (node-postgres) | With a `Pool`: the worker borrows one of its connections while it runs, so give the pool one more. Not with a single `Client`. |
+| Neon's HTTP driver, PGlite, anything else | No: the worker polls. |
+
+Two things to know:
+
+- **Use a direct connection, not a transaction pooler.** PgBouncer in transaction mode (Neon's `-pooler` URLs, Supabase's port 6543) can't hold a `LISTEN`: it seems to work, but notifications don't reliably arrive, which leaves the worker with its 30-second poll. Give the worker's `db` the direct URL, or set `pollInterval` back to `"1s"`.
+- **The cost is on commit.** Postgres serialises the commits of transactions that notify, so at thousands of enqueues a second, `notify` can slow enqueueing down; leave it off there. The channel is the jobs table's name, such as `gw_jobs` (a table in a schema gets a hashed name), so two groundwork setups in one database don't wake each other.
+
 ## Schedules
 
 Every so often, or on cron slots in a time zone:

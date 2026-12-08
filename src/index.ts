@@ -183,6 +183,11 @@ export interface GroundworkOptions<
          */
         readonly workerId?: string | undefined;
         /**
+         * Wakes idle workers as soon as a job is enqueued, with Postgres `LISTEN`/`NOTIFY`,
+         * instead of at their next poll; see `JobsOptions.notify`. Defaults to `false`.
+         */
+        readonly notify?: boolean | undefined;
+        /**
          * Schedules `gw.rateLimit.cleanup()` every hour when rate limiting is set up. Defaults to
          * `true`.
          */
@@ -419,6 +424,7 @@ export function createGroundwork<
       schedulesTable: tables.jobSchedules,
       lease: config.lease,
       workerId: config.workerId,
+      notify: config.notify,
       clock,
       logger,
     });

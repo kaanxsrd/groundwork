@@ -212,7 +212,11 @@ export interface RunOnceOptions {
 export interface WorkOptions {
   /** Jobs at once. Defaults to 4. */
   readonly concurrency?: number | undefined;
-  /** How often to look for new jobs and due schedules when idle. Defaults to `"1s"`. */
+  /**
+   * How often to look for new jobs and due schedules when idle. Defaults to `"1s"`. With
+   * `notify`, while the worker is listening, it also wakes for each new job and when the next
+   * delayed job, retry or schedule is due, so this is only a safety net and defaults to `"30s"`.
+   */
   readonly pollInterval?: Duration | undefined;
   /** Abort it to stop: no new jobs are claimed, and the call resolves once running jobs finish. */
   readonly signal?: AbortSignal | undefined;

@@ -1036,6 +1036,17 @@ to `"1m"`.
 
 Defaults to `console` (warnings and errors only).
 
+##### notify?
+
+> `readonly` `optional` **notify?**: `boolean`
+
+Wakes idle workers as soon as a job is enqueued, with Postgres `LISTEN`/`NOTIFY`, instead of
+at their next poll. Enqueueing sends a notification (inside a transaction, once it commits),
+and `work()` listens on a connection of its own, so its poll is only a safety net and
+defaults to `"30s"`. Set it on every process that enqueues or works. Needs postgres-js,
+Bun SQL or a node-postgres `Pool` on a direct connection (not a transaction pooler); without
+one, `work()` polls as usual. Defaults to `false`.
+
 ##### random?
 
 > `readonly` `optional` **random?**: () => `number`
@@ -1374,7 +1385,9 @@ Jobs at once. Defaults to 4.
 
 > `readonly` `optional` **pollInterval?**: `` `${number}ms` `` \| `` `${number}s` `` \| `` `${number}m` `` \| `` `${number}h` `` \| `` `${number}d` `` \| `` `${number}w` ``
 
-How often to look for new jobs and due schedules when idle. Defaults to `"1s"`.
+How often to look for new jobs and due schedules when idle. Defaults to `"1s"`. With
+`notify`, while the worker is listening, it also wakes for each new job and when the next
+delayed job, retry or schedule is due, so this is only a safety net and defaults to `"30s"`.
 
 ##### signal?
 
