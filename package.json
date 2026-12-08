@@ -85,6 +85,9 @@
     },
     "./package.json": "./package.json"
   },
+  "bin": {
+    "groundwork": "dist/cli/main.js"
+  },
   "files": [
     "dist",
     "README.md",

@@ -7,7 +7,8 @@
 // 2. Under plain Node (CI uses Node 22, the oldest supported):
 //    - scripts/smoke/runtime.mjs imports every subpath and checks internals stay private;
 //    - scripts/smoke/postgres.mjs migrates a fresh database from tests/migrations and runs real
-//      rate-limit checks and audit entries through the published API.
+//      rate-limit checks and audit entries through the published API;
+//    - the groundwork command runs from npm's link, and generates a file.
 // 3. Type-checks scripts/smoke/types.ts with several TypeScript versions and module resolutions.
 //    Its expected-error lines prove the types are real and not silently `any`.
 //
@@ -103,6 +104,16 @@ step(`every module against Postgres on Node ${process.versions.node}`, () =>
     SMOKE_MIGRATIONS: join(root, "tests", "migrations"),
   }),
 );
+
+step("the groundwork command, as npm linked it", () => {
+  const version = run("npx --no-install groundwork --version", app).trim();
+  if (version !== pkg.version) throw new Error(`groundwork --version printed ${version}`);
+  // a generator, end to end, in the installed package
+  run("npx --no-install groundwork make job smoke.ping --yes --no-format", app);
+  // no src/ folder in the smoke app, so jobs go in jobs/
+  const job = readFileSync(join(app, "jobs", "smoke-ping.ts"), "utf8");
+  if (!job.includes('gw.jobs.define("smoke.ping"')) throw new Error(`Unexpected job file:\n${job}`);
+});
 
 const resolutions = [
   { module: "nodenext", moduleResolution: "nodenext" },

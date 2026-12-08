@@ -2,6 +2,7 @@
 
 - [Core concepts](core-concepts.md): durations, the app secret, errors, logging and clocks. Shared by every module.
 - [Table factories](schema.md): putting groundwork's tables in your Drizzle schema.
+- [The CLI](cli.md): generators for jobs, routes, features and your own templates, a setup check, and the queue, audit log and API keys from a terminal or a live dashboard.
 - [Rate limiting](rate-limiting.md): fixed windows, token buckets, headers, failure modes, Redis.
 - [Audit log](audit.md): recording in transactions, diffs, redaction, querying, retention, tamper resistance.
 - [API keys](api-keys.md): key format, scopes, verification, rotation, allowlists, per-key limits, migration from vante.app.

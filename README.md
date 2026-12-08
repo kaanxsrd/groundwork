@@ -91,6 +91,14 @@ Safe retries per the IETF draft. A repeated request gets the stored response; a 
 
 </td>
   </tr>
+  <tr>
+    <td colspan="2" valign="top">
+
+**[A CLI and a live dashboard](docs/cli.md)**<br>
+`npx groundwork make` writes jobs, schedules, routes, feature folders and tables the way these docs do, or from templates of your own. `groundwork doctor` checks the setup from the env to every column, and `groundwork ui` shows jobs, schedules, the audit log and API keys live, where retrying a failed job or revoking a key takes one keypress.
+
+</td>
+  </tr>
 </table>
 
 ## Quickstart
@@ -194,7 +202,7 @@ export const GET = jobsRoute(gw, { secret: () => process.env.CRON_SECRET ?? "" }
 export const POST = GET;
 ```
 
-**5. Create a key** once, from a script or your admin UI, and call the route. A retry with the same `Idempotency-Key` gets the first response back:
+**5. Create a key** once, from a script, your admin UI or `npx groundwork keys create`, and call the route. A retry with the same `Idempotency-Key` gets the first response back:
 
 ```ts
 const { key } = await gw.apiKeys.create({ name: "My CLI", scopes: ["notes:write"] });
@@ -324,6 +332,7 @@ The guides are also at **[groundwork.vante.app](https://groundwork.vante.app)**,
 | --- | --- |
 | [Core concepts](docs/core-concepts.md) | Durations, the app secret and rotating it, errors, logging and clocks |
 | [Table factories](docs/schema.md) | Putting groundwork's tables in your schema, column by column |
+| [The CLI](docs/cli.md) | Generators, your own templates, `doctor`, jobs, audit and keys from a terminal, the live dashboard |
 | [Rate limiting](docs/rate-limiting.md) | Algorithms, headers, failure modes, Redis |
 | [Audit log](docs/audit.md) | Recording in transactions, diffs, redaction, querying, retention |
 | [API keys](docs/api-keys.md) | Key format, scopes, verification, rotation, allowlists, per-key limits |
