@@ -569,6 +569,31 @@ describe("workers", () => {
     expect((await jobs.list({ type, status: "pending" })).length).toBe(1);
   });
 
+  test("work() aborted during a database call resolves at once, not after pollInterval", async () => {
+    // Every statement takes 200 ms, so the abort lands while the worker waits on one. Its abort
+    // event has fired by the time the worker would sleep, so the sleep must not wait for it.
+    const slow = {
+      execute: async (query: Parameters<TestDatabase["db"]["execute"]>[0]) => {
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        return database.current.db.execute(query);
+      },
+    };
+    const jobs = createJobs({
+      db: slow,
+      table: jobsTable,
+      schedulesTable: jobSchedules,
+      logger: recordingLogger(),
+    });
+    jobs.define(unique("abort-mid-claim"), { run() {} });
+    const stop = new AbortController();
+    const working = jobs.work({ pollInterval: "1m", signal: stop.signal });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const abortedAt = Date.now();
+    stop.abort();
+    await working;
+    expect(Date.now() - abortedAt).toBeLessThan(2_000);
+  });
+
   test("runOnce stops claiming when its budget runs out", async () => {
     const type = unique("budget");
     const jobs = jobsOn(database.current);

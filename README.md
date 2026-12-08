@@ -264,7 +264,7 @@ gw.jobs.schedule("reports.nightly", { every: "1d" }, () => buildReports());
 await gw.jobs.work({ concurrency: 4, signal }); // or runOnce() from a cron route
 ```
 
-`enqueueMany` enqueues up to 1,000 jobs in one statement. With `replace: true`, a `dedupeKey` debounces instead: each call pushes the pending job back with the latest payload. [Docs](docs/jobs.md)
+`enqueueMany` enqueues up to 1,000 jobs in one statement. With `replace: true`, a `dedupeKey` debounces instead: each call pushes the pending job back with the latest payload. With `jobs: { notify: true }`, enqueueing wakes idle workers through Postgres `LISTEN`/`NOTIFY`, so a new job starts within milliseconds and a worker needs no busy polling. [Docs](docs/jobs.md)
 
 ### Idempotency keys
 

@@ -27,6 +27,7 @@ import {
 } from "../schema/jobs.ts";
 import { backoffDelayMs, ladderDelayMs } from "./backoff.ts";
 import { type CronSchedule, longestGapMs, parseCron } from "./cron.ts";
+import { notifyChannel, startListening } from "./listen.ts";
 import type {
   CancelOptions,
   CronScheduleOptions,
@@ -66,6 +67,15 @@ export interface JobsOptions {
    * Each running process needs its own: two that share one can finish each other's jobs.
    */
   readonly workerId?: string | undefined;
+  /**
+   * Wakes idle workers as soon as a job is enqueued, with Postgres `LISTEN`/`NOTIFY`, instead of
+   * at their next poll. Enqueueing sends a notification (inside a transaction, once it commits),
+   * and `work()` listens on a connection of its own, so its poll is only a safety net and
+   * defaults to `"30s"`. Set it on every process that enqueues or works. Needs postgres-js,
+   * Bun SQL or a node-postgres `Pool` on a direct connection (not a transaction pooler); without
+   * one, `work()` polls as usual. Defaults to `false`.
+   */
+  readonly notify?: boolean | undefined;
   /** Defaults to Postgres's time. Inject one in tests. */
   readonly clock?: Clock | undefined;
   /** Defaults to `console` (warnings and errors only). */
@@ -96,6 +106,8 @@ const MAX_ATTEMPTS = 2_147_483_646;
 const MAX_INT = 2_147_483_647;
 /** A schedule's tick may run this early at most (and never more than a tenth of `every`). */
 const SCHEDULE_EARLY_MAX_MS = 5_000;
+/** `work()`'s default poll while it listens for notifications: only a safety net then. */
+const LISTEN_POLL_MS = 30_000;
 
 interface Handler {
   readonly type: string;
@@ -315,6 +327,17 @@ export function createJobs(options: JobsOptions): Jobs {
   const random = options.random ?? Math.random;
   const logger = options.logger ?? consoleLogger;
   const once = createOnceLogger(logger);
+  if (options.notify !== undefined && typeof options.notify !== "boolean") {
+    throw new GroundworkError("invalid_config", "notify must be true or false.");
+  }
+  /** The `NOTIFY` channel, when `notify` is on. */
+  const channel = options.notify === true ? notifyChannel(table) : null;
+  /**
+   * For the `returning` list of a statement that makes a job due: tells listening workers, with
+   * the job's type. Postgres sends it when the transaction commits, once per channel and payload.
+   */
+  const notifying = (type: SQL): SQL =>
+    channel === null ? sql`` : sql`, pg_notify(${channel}::text, ${type}) as notified`;
 
   const handlers = new Map<string, Handler>();
   const schedules = new Map<string, ScheduleEntry>();
@@ -528,7 +551,7 @@ export function createJobs(options: JobsOptions): Jobs {
               ${runAt}, ${dedupeKey}::text, input.now, input.now
             from input
             on conflict (type, dedupe_key) where dedupe_key is not null and status in ('pending', 'running') do nothing
-            returning j.id::text as id
+            returning j.id::text as id${notifying(sql`j.type`)}
           )
           select id, true as created from inserted
           union all
@@ -589,7 +612,7 @@ export function createJobs(options: JobsOptions): Jobs {
             from input
             where ${mine}
               and (j.status = 'pending' or (j.status = 'running' and j.locked_until <= input.current))
-            returning j.id::text as id
+            returning j.id::text as id${notifying(sql`j.type`)}
           ),
           inserted as (
             insert into ${table} as j (type, payload, priority, max_attempts, run_at, dedupe_key, created_at, updated_at)
@@ -598,7 +621,7 @@ export function createJobs(options: JobsOptions): Jobs {
             from input
             where not exists (select 1 from replaced)
             on conflict (type, dedupe_key) where dedupe_key is not null and status in ('pending', 'running') do nothing
-            returning j.id::text as id
+            returning j.id::text as id${notifying(sql`j.type`)}
           )
           select id, false as created from replaced
           union all
@@ -721,7 +744,7 @@ export function createJobs(options: JobsOptions): Jobs {
           -- same order and can't deadlock. Ids were made in the app, so results keep the caller's.
           order by f.dedupe_key nulls last, f.i
           on conflict (type, dedupe_key) where dedupe_key is not null and status in ('pending', 'running') do nothing
-          returning j.id::text as id, j.dedupe_key
+          returning j.id::text as id, j.dedupe_key${notifying(sql`j.type`)}
         )
         select 'inserted' as kind, id, dedupe_key from inserted
         union all
@@ -1305,11 +1328,54 @@ export function createJobs(options: JobsOptions): Jobs {
     return complete(job, handler, null);
   }
 
+  /**
+   * While listening: how long until the next job this worker runs is due (including a running
+   * one whose lease would run out), and the next of its schedules. Both `null` if there's none.
+   * Measured on the database's clock (or the injected one), so the app's clock doesn't matter.
+   */
+  async function nextDue(): Promise<{ jobInMs: number | null; scheduleInMs: number | null }> {
+    const types = [...handlers.keys()];
+    const names = [...schedules.keys()];
+    const list = (values: readonly string[]) =>
+      sql.join(
+        values.map((value) => sql`${value}::text`),
+        sql`, `,
+      );
+    const [row] = rowsOf<{ job_ms: unknown; schedule_ms: unknown; now_ms: unknown }>(
+      await db.execute(sql`
+        with input as materialized (select ${now()} as now)
+        select
+          ${
+            types.length === 0
+              ? sql`null::float8`
+              : sql`(select ${sql.raw(ms("min(j.run_at)"))} from ${table} j
+                  where j.status in ('pending', 'running') and j.run_at > input.now
+                    and j.type in (${list(types)}))`
+          } as job_ms,
+          ${
+            names.length === 0
+              ? sql`null::float8`
+              : sql`(select ${sql.raw(ms("min(s.next_run_at)"))} from ${schedulesTable} s
+                  where s.name in (${list(names)}))`
+          } as schedule_ms,
+          ${sql.raw(ms("input.now"))} as now_ms
+        from input`),
+    );
+    if (!row) return { jobInMs: null, scheduleInMs: null };
+    const nowMs = toNumber(row.now_ms);
+    // One millisecond late rather than early: the columns are rounded down to the millisecond.
+    const until = (value: unknown) =>
+      value === null || value === undefined ? null : Math.max(0, toNumber(value) - nowMs + 1);
+    return { jobInMs: until(row.job_ms), scheduleInMs: until(row.schedule_ms) };
+  }
+
   async function loop(settings: {
     concurrency: number;
     deadline: number | null;
     signal: AbortSignal | undefined;
     pollMs: number;
+    /** With `notify`: the poll while listening, a safety net for lost notifications. */
+    listenPollMs: number | null;
     mode: "once" | "work";
   }): Promise<RunSummary> {
     const started = performance.now();
@@ -1323,26 +1389,100 @@ export function createJobs(options: JobsOptions): Jobs {
       settings.signal?.aborted === true ||
       (settings.deadline !== null && performance.now() >= settings.deadline);
     let lastTick = Number.NEGATIVE_INFINITY;
+    // Whether a job finished or (with `notify`) a notification came since this round began: then
+    // this round's view of what's due may be out of date, and it mustn't sleep on it.
+    let woken = false;
+    // With `notify`: whether the listen is up, and (as `performance.now()`) when one of this
+    // worker's schedules is next due.
+    let listening = false;
+    let scheduleDueAt = Number.POSITIVE_INFINITY;
+    const wakers = new Set<() => void>();
+    const wake = () => {
+      woken = true;
+      for (const waker of [...wakers]) waker();
+    };
 
     const wait = (msToWait: number) =>
       new Promise<void>((resolve) => {
+        // A job that finished, or a notification for a job, while this round was busy (its claim,
+        // or its look at what's due next, may not have seen it); or an abort then, which fired
+        // its event before anyone listened.
+        if (woken || settings.signal?.aborted === true) {
+          resolve();
+          return;
+        }
         const timer = setTimeout(done, msToWait);
         settings.signal?.addEventListener("abort", done, { once: true });
         onFinish.add(done);
+        wakers.add(done);
         function done() {
           clearTimeout(timer);
           // Without this, every idle poll of a long-running worker would leave a listener behind.
           settings.signal?.removeEventListener("abort", done);
           onFinish.delete(done);
+          wakers.delete(done);
           resolve();
         }
       });
 
+    const listener =
+      settings.listenPollMs === null || channel === null
+        ? null
+        : startListening(
+            db,
+            channel,
+            {
+              notify(type) {
+                if (!handlers.has(type)) return;
+                // A trigger(), or a retried tick: the schedule is due now.
+                if (type.startsWith(SCHEDULE_PREFIX)) scheduleDueAt = Number.NEGATIVE_INFINITY;
+                wake();
+              },
+              listening() {
+                listening = true;
+                once.reset("listen");
+                logger.info?.("The job worker is listening for new jobs.", { channel });
+                // Anything enqueued while it wasn't listening sent its notification to no one.
+                wake();
+              },
+              lost() {
+                listening = false;
+                once.once(
+                  "warn",
+                  "listen",
+                  "The job worker lost its LISTEN connection; it polls every pollInterval until it's back.",
+                );
+              },
+              failed(error) {
+                listening = false;
+                once.once(
+                  "warn",
+                  "listen",
+                  "The job worker can't LISTEN for new jobs; it polls every pollInterval and keeps trying.",
+                  { error: errorText(error) },
+                );
+              },
+            },
+            (attempt) => Math.min(30_000, 1_000 * 2 ** Math.min(attempt - 1, 5)),
+          );
+    if (settings.listenPollMs !== null && channel !== null && listener === null) {
+      once.once(
+        "warn",
+        "listen-unsupported",
+        "notify is on, but this database's client can't LISTEN (it needs postgres-js, Bun SQL or a node-postgres Pool); the job worker polls instead.",
+      );
+    }
+
     try {
       while (!stopping()) {
+        woken = false;
         try {
-          if (performance.now() - lastTick >= settings.pollMs) {
-            lastTick = performance.now();
+          const pollMs =
+            listening && settings.listenPollMs !== null ? settings.listenPollMs : settings.pollMs;
+          const at = performance.now();
+          if (at - lastTick >= pollMs || at >= scheduleDueAt) {
+            lastTick = at;
+            scheduleDueAt = Number.POSITIVE_INFINITY;
             counters.scheduled += await tickSchedules();
           }
           const free = settings.concurrency - inFlight.size;
@@ -1361,6 +1501,8 @@ export function createJobs(options: JobsOptions): Jobs {
               })
               .finally(() => {
                 inFlight.delete(promise);
+                // It may have set a retry or enqueued a follow-up the round didn't see.
+                woken = true;
                 const listeners = [...onFinish];
                 onFinish.clear();
                 for (const listener of listeners) listener();
@@ -1374,6 +1516,14 @@ export function createJobs(options: JobsOptions): Jobs {
             if (settings.mode === "once") {
               if (inFlight.size === 0) break;
               await nextFinish(); // a finishing job may have enqueued another
+            } else if (listening) {
+              // Notifications wake it for new jobs. Delayed jobs, retries and schedules send
+              // none when they come due, so it sleeps until the first of them.
+              const due = await nextDue();
+              if (due.scheduleInMs !== null) {
+                scheduleDueAt = Math.min(scheduleDueAt, performance.now() + due.scheduleInMs);
+              }
+              await wait(Math.min(pollMs, due.jobInMs ?? pollMs, due.scheduleInMs ?? pollMs));
             } else {
               await wait(settings.pollMs);
             }
@@ -1396,6 +1546,7 @@ export function createJobs(options: JobsOptions): Jobs {
       }
     } finally {
       await Promise.allSettled([...inFlight]);
+      await listener?.stop();
     }
     return { ...counters, durationMs: Math.round(performance.now() - started) };
   }
@@ -1510,9 +1661,13 @@ export function createJobs(options: JobsOptions): Jobs {
       if (!schedules.has(name)) return false;
       await syncSchedules();
       const rows = rowsOf(
-        await db.execute(
-          sql`update ${schedulesTable} set next_run_at = ${now()}, updated_at = ${now()} where name = ${name}::text returning 1`,
-        ),
+        await db.execute(sql`
+          with triggered as (
+            update ${schedulesTable} set next_run_at = ${now()}, updated_at = ${now()}
+            where name = ${name}::text
+            returning 1 as one${notifying(sql`${SCHEDULE_PREFIX}::text || name`)}
+          )
+          select one from triggered`),
       );
       return rows.length > 0;
     },
@@ -1533,20 +1688,29 @@ export function createJobs(options: JobsOptions): Jobs {
         deadline: performance.now() + budgetMs,
         signal: undefined,
         pollMs: 0,
+        listenPollMs: null,
         mode: "once",
       });
     },
 
     work(workOptions: WorkOptions = {}) {
+      const pollMs = parseDuration(workOptions.pollInterval ?? "1s", {
+        label: "pollInterval",
+        maxMs: MAX_TIMER_MS,
+        minMs: 10,
+      });
       return loop({
         concurrency: validConcurrency(workOptions.concurrency),
         deadline: null,
         signal: workOptions.signal,
-        pollMs: parseDuration(workOptions.pollInterval ?? "1s", {
-          label: "pollInterval",
-          maxMs: MAX_TIMER_MS,
-          minMs: 10,
-        }),
+        pollMs,
+        // While it listens, the poll is only a safety net, so a longer one is the default.
+        listenPollMs:
+          channel === null
+            ? null
+            : workOptions.pollInterval === undefined
+              ? LISTEN_POLL_MS
+              : pollMs,
         mode: "work",
       });
     },
@@ -1609,9 +1773,13 @@ export function createJobs(options: JobsOptions): Jobs {
       try {
         const rows = rowsOf(
           await db.execute(sql`
-            update ${table} set status = 'pending', attempts = 0, run_at = ${now()}, completed_at = null,
-              locked_by = null, locked_until = null, updated_at = ${now()}
-            where id = ${id}::uuid and status in ('failed', 'cancelled') returning 1`),
+            with retried as (
+              update ${table} set status = 'pending', attempts = 0, run_at = ${now()}, completed_at = null,
+                locked_by = null, locked_until = null, updated_at = ${now()}
+              where id = ${id}::uuid and status in ('failed', 'cancelled')
+              returning 1 as one${notifying(sql`type`)}
+            )
+            select one from retried`),
         );
         return rows.length > 0;
       } catch (error) {

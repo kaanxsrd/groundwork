@@ -594,6 +594,13 @@ Defaults to `true`.
 
 How long a claimed job is reserved; workers renew it while the job runs. Defaults to `"1m"`.
 
+###### notify?
+
+> `readonly` `optional` **notify?**: `boolean`
+
+Wakes idle workers as soon as a job is enqueued, with Postgres `LISTEN`/`NOTIFY`,
+instead of at their next poll; see `JobsOptions.notify`. Defaults to `false`.
+
 ###### rateLimitCleanup?
 
 > `readonly` `optional` **rateLimitCleanup?**: `boolean`
