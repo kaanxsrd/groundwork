@@ -19,10 +19,11 @@
 [![Next.js 16](https://img.shields.io/badge/Next.js-16-000000?style=flat-square&logo=nextdotjs&logoColor=white)](docs/next.md)
 [![ESM only](https://img.shields.io/badge/ESM-only-f7df1e?style=flat-square&logo=javascript&logoColor=black)](https://nodejs.org/api/esm.html)
 [![Biome](https://img.shields.io/badge/lint-Biome-60a5fa?style=flat-square&logo=biome&logoColor=white)](https://biomejs.dev)
+[![Docs](https://img.shields.io/badge/docs-groundwork.vante.app-6366f1?style=flat-square&logo=bookstack&logoColor=white)](https://groundwork.vante.app)
 [![License: MIT](https://img.shields.io/badge/license-MIT-22c55e?style=flat-square)](LICENSE)
 
 **[Quickstart](#quickstart)** ·
-**[Docs](docs/README.md)** ·
+**[Docs](https://groundwork.vante.app/docs)** ·
 **[Example app](examples/next-app)** ·
 **[Changelog](CHANGELOG.md)** ·
 **[Contributing](CONTRIBUTING.md)** ·
@@ -316,6 +317,8 @@ groundwork isn't for edge runtimes, databases other than Postgres, or stacks tha
 - Optional: Redis, only for the Redis rate-limit store (tested with Redis 8, ioredis 6, node-redis 6 and Bun's `RedisClient`).
 
 ## Documentation
+
+The guides are also at **[groundwork.vante.app](https://groundwork.vante.app)**, with search and the [API reference](https://groundwork.vante.app/docs/api). The site is built from the Markdown in [`docs/`](docs), so both always say the same.
 
 | Guide | What's inside |
 | --- | --- |

@@ -1,6 +1,9 @@
 # groundwork docs site
 
-The documentation site for groundwork, built with [Fumadocs](https://fumadocs.dev) on Next.js.
+The documentation site for groundwork, at [groundwork.vante.app](https://groundwork.vante.app), built with
+[Fumadocs](https://fumadocs.dev) on Next.js. Vercel deploys it from `main` (project `groundwork-docs`,
+root directory `website`), and skips the build when nothing under `website/` or `docs/`, the README,
+the changelog or `package.json` changed.
 
 The pages aren't kept here. `scripts/sync-docs.mjs` makes them from the repository's
 [`docs/`](../docs), the README's quickstart, the changelog and the generated API reference,
