@@ -1,0 +1,149 @@
+@import "tailwindcss";
+@import "fumadocs-ui/css/neutral.css";
+@import "fumadocs-ui/css/preset.css";
+
+/* The README banner's palette: slate, with indigo strata. */
+@theme {
+  --color-fd-background: hsl(220, 33%, 98.5%);
+  --color-fd-foreground: hsl(222, 47%, 11%);
+  --color-fd-muted: hsl(220, 30%, 95%);
+  --color-fd-muted-foreground: hsl(215, 19%, 40%);
+  --color-fd-popover: hsl(0, 0%, 100%);
+  --color-fd-popover-foreground: hsl(222, 47%, 11%);
+  --color-fd-card: hsl(0, 0%, 100%);
+  --color-fd-card-foreground: hsl(222, 47%, 11%);
+  --color-fd-border: hsla(220, 20%, 75%, 45%);
+  --color-fd-primary: hsl(243, 75%, 59%);
+  --color-fd-primary-foreground: hsl(0, 0%, 100%);
+  --color-fd-secondary: hsl(226, 60%, 96%);
+  --color-fd-secondary-foreground: hsl(244, 47%, 20%);
+  --color-fd-accent: hsla(234, 89%, 74%, 18%);
+  --color-fd-accent-foreground: hsl(244, 47%, 20%);
+  --color-fd-ring: hsl(239, 84%, 67%);
+}
+
+.dark {
+  --color-fd-background: hsl(224, 49%, 8.5%);
+  --color-fd-foreground: hsl(210, 40%, 96%);
+  --color-fd-muted: hsl(222, 40%, 13%);
+  --color-fd-muted-foreground: hsl(215, 20%, 65%);
+  --color-fd-popover: hsl(223, 45%, 10%);
+  --color-fd-popover-foreground: hsl(210, 40%, 96%);
+  --color-fd-card: hsl(223, 45%, 10.5%);
+  --color-fd-card-foreground: hsl(210, 40%, 96%);
+  --color-fd-border: hsla(217, 33%, 40%, 30%);
+  --color-fd-primary: hsl(230, 94%, 82%);
+  --color-fd-primary-foreground: hsl(244, 47%, 20%);
+  --color-fd-secondary: hsl(222, 40%, 14%);
+  --color-fd-secondary-foreground: hsl(210, 40%, 96%);
+  --color-fd-accent: hsla(239, 84%, 67%, 16%);
+  --color-fd-accent-foreground: hsl(226, 100%, 94%);
+  --color-fd-ring: hsl(234, 89%, 74%);
+}
+
+.dark #nd-sidebar {
+  --color-fd-muted: hsl(222, 40%, 14%);
+  --color-fd-secondary: hsl(222, 40%, 15%);
+  --color-fd-muted-foreground: hsl(215, 20%, 70%);
+}
+
+@theme inline {
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+:root {
+  --fd-layout-width: 1400px;
+}
+
+html {
+  scrollbar-gutter: stable;
+}
+
+/* A scroll lock sets these inline; only !important overrides them. */
+html > body[data-scroll-locked] {
+  /* biome-ignore lint/complexity/noImportantStyles: overrides an inline style */
+  margin-right: 0px !important;
+  /* biome-ignore lint/complexity/noImportantStyles: overrides an inline style */
+  --removed-body-scroll-bar-size: 0px !important;
+}
+
+/* The home page. */
+
+/* A faint grid that fades out from the top. */
+@utility bg-grid {
+  background-image:
+    linear-gradient(to right, var(--color-fd-border) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--color-fd-border) 1px, transparent 1px);
+  background-size: 44px 44px;
+  mask-image: radial-gradient(ellipse 70% 60% at 50% 0%, black 30%, transparent 75%);
+}
+
+@utility text-gradient {
+  background-image: linear-gradient(100deg, #4338ca 10%, #6366f1 50%, #0284c7 95%);
+  background-clip: text;
+  color: transparent;
+
+  .dark & {
+    background-image: linear-gradient(100deg, #c7d2fe 10%, #818cf8 50%, #7dd3fc 95%);
+  }
+}
+
+/* Strata settle into place one after another. */
+@keyframes stratum-in {
+  from {
+    opacity: 0;
+    transform: translateX(28px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@utility animate-stratum {
+  animation: stratum-in 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@utility animate-rise {
+  animation: rise-in 0.8s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+/* A signal travelling along a line, for the LISTEN/NOTIFY diagram. */
+@keyframes travel {
+  0% {
+    left: 0%;
+    opacity: 0;
+  }
+  15%,
+  85% {
+    opacity: 1;
+  }
+  100% {
+    left: 100%;
+    opacity: 0;
+  }
+}
+
+@utility animate-travel {
+  animation: travel 2.4s cubic-bezier(0.6, 0, 0.4, 1) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-stratum,
+  .animate-rise,
+  .animate-travel {
+    animation: none;
+  }
+}

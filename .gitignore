@@ -13,6 +13,9 @@ coverage/
 .env.*
 !.env.example
 
+# Vercel (the docs site's project link)
+.vercel
+
 # OS / editors
 .DS_Store
 Thumbs.db

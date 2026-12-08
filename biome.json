@@ -99,7 +99,7 @@
       }
     },
     {
-      "includes": ["examples/**"],
+      "includes": ["examples/**", "website/**"],
       "linter": {
         "rules": {
           "correctness": {
@@ -108,6 +108,24 @@
           "style": {
             "noDefaultExport": "off"
           }
+        }
+      }
+    },
+    {
+      "includes": ["website/scripts/**"],
+      "linter": {
+        "rules": {
+          "suspicious": {
+            "noConsole": "off"
+          }
+        }
+      }
+    },
+    {
+      "includes": ["website/**/*.css"],
+      "css": {
+        "parser": {
+          "tailwindDirectives": true
         }
       }
     }
