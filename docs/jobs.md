@@ -158,6 +158,7 @@ await gw.jobs.work({ signal }); // starts new jobs within milliseconds, and poll
 - **`work()`** listens on a connection of its own. While it listens, an idle worker sleeps until a notification for a type it runs, or until the next delayed job, retry, lease or schedule is due (it asks the database when that is), or until `pollInterval` passes, whichever comes first. `pollInterval` is only a safety net then, and defaults to `"30s"`.
 - **When it can't listen**, it polls as it does without `notify`, every `pollInterval` (default `"1s"`): until the connection is up, while it reconnects, and for good if the client can't listen at all (it logs a warning once). When it listens again, it looks for jobs at once, as notifications sent meanwhile went to no one. A notification only wakes a worker, which then claims as usual, so a lost one can delay a job until the next poll, but never lose it.
 - **Set `notify` on every process** that enqueues or runs jobs. One that enqueues without it sends nothing, and workers find its jobs at their next poll.
+- **Changing the table yourself** sends nothing either, such as a test that makes a job due with an `update` of `run_at`. Send what enqueueing sends, the job's type on the table's channel: `with due as (update gw_jobs set run_at = now() where … returning type) select pg_notify('gw_jobs', type) from due`.
 
 It needs a driver that can listen:
 
