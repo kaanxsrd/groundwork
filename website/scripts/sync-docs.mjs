@@ -1,6 +1,7 @@
 // Turns the repository's Markdown (docs/*.md, the README, the changelog and the generated API
-// reference) into this site's pages, in content/docs. docs/ stays the only source: everything
-// written here is ignored by git, and `dev` and `build` run this first.
+// reference) into this site's pages, in content/docs, and the package's version into
+// content/version.json. docs/ stays the only source: everything written here is ignored by git,
+// and `dev`, `typecheck` and `build` run this first.
 //
 //   node scripts/sync-docs.mjs
 //
@@ -336,4 +337,10 @@ writeFileSync(join(OUT, GUIDES, "index.mdx"), index());
 writeFileSync(join(OUT, GUIDES, "meta.json"), json(meta()));
 writeFileSync(join(OUT, "meta.json"), json({ pages: [GUIDES, "api"] }));
 writeFileSync(join(OUT, "api", "meta.json"), json(apiMeta));
+// The package's version, for the home page. Imported, so it's part of the build: the deployed
+// site has no repository to read it from.
+writeFileSync(
+  join(SITE, "content", "version.json"),
+  json({ version: JSON.parse(read("package.json")).version }),
+);
 console.log(`Synced ${PAGES.length + 1} pages into ${relative(SITE, OUT).replaceAll("\\", "/")}.`);

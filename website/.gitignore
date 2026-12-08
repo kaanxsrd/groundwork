@@ -3,6 +3,7 @@
 
 # generated: scripts/sync-docs.mjs writes the pages from ../docs, and Fumadocs MDX its index
 /content/docs
+/content/version.json
 .source
 
 # build

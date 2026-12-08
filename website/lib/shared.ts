@@ -1,5 +1,3 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { createGetUrl } from "fumadocs-core/source";
 
 export const appName = "groundwork";
@@ -15,11 +13,6 @@ export const gitConfig = {
 };
 export const githubUrl = `https://github.com/${gitConfig.user}/${gitConfig.repo}`;
 export const npmUrl = `https://www.npmjs.com/package/${packageName}`;
-
-/** The version in the repository's package.json, read when the site is built. */
-export const version: string = JSON.parse(
-  readFileSync(join(process.cwd(), "..", "package.json"), "utf8"),
-).version;
 
 const getImageUrl = createGetUrl(docsImageRoute);
 

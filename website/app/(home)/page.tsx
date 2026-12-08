@@ -26,8 +26,9 @@ import { InstallCommand } from "@/components/home/install-command";
 import { NotifyDiagram } from "@/components/home/notify-diagram";
 import { Strata } from "@/components/home/strata";
 import { Logo } from "@/components/logo";
+import { version } from "@/content/version.json";
 import { cn } from "@/lib/cn";
-import { githubUrl, npmUrl, packageName, version } from "@/lib/shared";
+import { githubUrl, npmUrl, packageName } from "@/lib/shared";
 
 const PACKAGES = `${packageName} drizzle-orm postgres`;
 
