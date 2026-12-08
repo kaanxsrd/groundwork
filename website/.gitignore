@@ -1,0 +1,17 @@
+# deps
+/node_modules
+
+# generated: scripts/sync-docs.mjs writes the pages from ../docs, and Fumadocs MDX its index
+/content/docs
+.source
+
+# build
+/.next/
+/out/
+*.tsbuildinfo
+next-env.d.ts
+
+# misc
+.DS_Store
+.env*.local
+.vercel

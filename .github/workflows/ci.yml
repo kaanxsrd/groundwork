@@ -143,3 +143,21 @@ jobs:
       # over HTTP with `next start`: examples/next-app (every module), and a fresh
       # create-next-app project with the README quickstart's files and commands pasted in.
       - run: bun run example
+
+  website:
+    name: Docs site
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with: { bun-version: "${{ env.BUN_VERSION }}" }
+      - uses: actions/setup-node@v7
+        with: { node-version: 22 }
+      # Makes the pages from docs/, the README and the changelog (and fails on a link to a file
+      # that doesn't exist), then type-checks and builds every page with `next build`.
+      - run: bun install --frozen-lockfile
+        working-directory: website
+      - run: bun run typecheck
+        working-directory: website
+      - run: bun run build
+        working-directory: website
