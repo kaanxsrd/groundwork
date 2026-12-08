@@ -64,7 +64,7 @@ These are the apps groundwork was extracted from, and the order that moves each 
 ### VaultDrop
 
 1. **Rate limiting:** VaultDrop already hashes its subjects; switch the rules, and keep the Redis store if you use one.
-2. **Jobs:** each `JOBS` entry becomes a schedule, and the internal jobs route becomes [`jobsRoute`](next.md#jobsroutegw--secret-budgetms-concurrency-).
+2. **Jobs:** each `JOBS` entry becomes a schedule, and the internal jobs route becomes [`jobsRoute`](next.md#jobsroutegw--secret-budget-concurrency-).
 3. **Idempotency:** the secrets route stores only part of its response, so it uses [`run()`](idempotency.md#without-http-run), which also lets it keep its own error codes.
 
 ### bubblehouse-dk
