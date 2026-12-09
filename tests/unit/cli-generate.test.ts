@@ -210,4 +210,73 @@ export const db = drizzle("postgres://localhost/bot");
     expect(readFileSync(join(root, "src/jobs/ping.ts"), "utf8")).toContain('gw.jobs.define("ping"');
     expect(existsSync(join(root, "src/jobs/ping.ts"))).toBe(true);
   });
+
+  test(
+    "a project template: lists, json, its own paths and injections, then Biome sorts the imports",
+    async () => {
+      const root = join(scratch, "own-template");
+      const template = {
+        description: "A widget",
+        prompts: [
+          { name: "label", message: "Label", type: "text", default: "{{title}}" },
+          { name: "tags", message: "Tags", type: "list", default: "a, b", pattern: "^[a-z]+$" },
+        ],
+        files: [{ path: "{{paths.app}}/{{kebab}}.ts", from: "widget.ts.tpl" }],
+        inject: [
+          {
+            path: "{{paths.app}}/main.ts",
+            content: "import { {{camel}} } from './{{kebab}}.ts';",
+            before: "/^import /",
+          },
+          { path: "{{paths.app}}/main.ts", content: "\t{{camel}}(),", before: "// widgets" },
+        ],
+      };
+      files(root, {
+        "package.json": "{}",
+        // its own root, so the repository's Biome settings and ignore file don't apply
+        "biome.json": JSON.stringify({
+          formatter: { indentStyle: "tab" },
+          javascript: { formatter: { quoteStyle: "single" } },
+          assist: { actions: { source: { organizeImports: "on" } } },
+        }),
+        "groundwork.config.json": JSON.stringify({
+          paths: { app: "apps/web" },
+          imports: { groundwork: "@repo/db", db: "@repo/db" },
+          builtins: false,
+        }),
+        ".groundwork/templates/widget/template.json": JSON.stringify(template),
+        ".groundwork/templates/widget/widget.ts.tpl":
+          'export const {{camel}} = () => ({ label: {{label | json}}, tags: [{{#each tags}}"{{this}}"{{#unless @last}}, {{/unless}}{{/each}}] });\n',
+        "apps/web/main.ts":
+          "import { a } from './a.ts';\nimport { z } from 'zod';\n\nexport const widgets = [\n\ta(),\n\t// widgets\n];\nexport { z };\n",
+        "apps/web/a.ts": "export const a = () => 'a';\n",
+      });
+      const widget = (...sets: string[]) =>
+        runCli(["--cwd", root, "--yes", "make", "widget", "big-button", ...sets]);
+
+      // builtins: false leaves only the project's own
+      expect(await runCli(["--cwd", root, "--yes", "make", "job", "ping"])).toBe(1);
+      expect(await widget("--set", "tags=x, Bad")).toBe(1);
+      expect(await widget("--set", `label=It's "big"`, "--set", "tags=x, y")).toBe(0);
+
+      const made = join(root, "apps/web/big-button.ts");
+      expect(readFileSync(made, "utf8")).toContain("tags: ['x', 'y']");
+      const { bigButton } = (await import(made)) as { bigButton: () => { label: string } };
+      expect(bigButton().label).toBe(`It's "big"`);
+
+      const main = readFileSync(join(root, "apps/web/main.ts"), "utf8");
+      // the import went in above the others; Biome put it in its place
+      expect(main.split("\n").slice(0, 3)).toEqual([
+        "import { z } from 'zod';",
+        "import { a } from './a.ts';",
+        "import { bigButton } from './big-button.ts';",
+      ]);
+      expect(main).toContain("\ta(),\n\tbigButton(),\n\t// widgets");
+
+      // the lines are there already, so a second run leaves main.ts alone
+      expect(await widget("--set", "tags=x, y", "--force")).toBe(0);
+      expect(readFileSync(join(root, "apps/web/main.ts"), "utf8")).toBe(main);
+    },
+    { timeout: 60_000 },
+  );
 });

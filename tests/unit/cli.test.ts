@@ -5,7 +5,8 @@ import { GLOBAL_OPTIONS, parse, resolve } from "../../src/cli/args.ts";
 import { ROOT } from "../../src/cli/cli.ts";
 import { loadConfig, parseEnv } from "../../src/cli/config.ts";
 import { CliError } from "../../src/cli/errors.ts";
-import { importsFor, plan, type Template } from "../../src/cli/make/engine.ts";
+import { importsFor, parseSetValue, plan, type Template } from "../../src/cli/make/engine.ts";
+import { allTemplates } from "../../src/cli/make/project.ts";
 import { cases, nameVars, render, singular } from "../../src/cli/make/render.ts";
 import { relativeTime, shortDuration } from "../../src/cli/terminal.ts";
 
@@ -27,6 +28,9 @@ describe("render", () => {
     expect(
       render("{{a}} {{b | pascal}} {{c.d | constant}}", { a: 1, b: "send-email", c: { d: "x y" } }),
     ).toBe("1 SendEmail X_Y");
+    expect(render("description: {{d | json}}", { d: `Who's "online"` })).toBe(
+      `description: "Who's \\"online\\""`,
+    );
   });
 
   test("if, unless, else and comparisons", () => {
@@ -149,6 +153,23 @@ describe("config", () => {
     expect(config.imports.groundwork).toBe("~/gw");
   });
 
+  test("extra paths are kept for templates, and builtins picks the built-in templates", () => {
+    const root = project("bot-like", {
+      "groundwork.config.json": JSON.stringify({
+        paths: { bot: "apps/bot" },
+        imports: { groundwork: "@repo/db", db: "@repo/db" },
+        builtins: ["table"],
+      }),
+      "package.json": "{}",
+    });
+    const config = loadConfig(root);
+    expect(config.paths.bot).toBe("apps/bot");
+    expect(config.paths.jobs).toBe("jobs");
+    expect(allTemplates(config).map((template) => template.name)).toEqual(["table"]);
+    expect(allTemplates({ ...config, builtins: false })).toEqual([]);
+    expect(allTemplates({ ...config, builtins: true }).length).toBeGreaterThan(1);
+  });
+
   test("an --config that isn't there is an error", () => {
     expect(() => loadConfig(scratch, "nope.json")).toThrow(CliError);
   });
@@ -214,6 +235,30 @@ describe("engine", () => {
     ).toBe("unchanged");
   });
 
+  test("two injections into one file are one change, counting both", () => {
+    const root = project("two-injections", {
+      "package.json": "{}",
+      "src/gw.ts": "export const gw = createGroundwork({});\n",
+      "src/things/index.ts": "import './a';\n\nexport const all = [\n  a,\n  // things\n];\n",
+    });
+    const config = loadConfig(root);
+    const twice: Template = {
+      ...template,
+      files: [],
+      inject: [
+        { path: "src/things/index.ts", content: "import './{{kebab}}';", before: "/^import /" },
+        { path: "src/things/index.ts", content: "  {{camel}},", before: "// things" },
+      ],
+    };
+    const vars = { ...nameVars("Big Thing"), imports: config.imports };
+    const changes = plan(twice, vars, config);
+    expect(changes.map((change) => [change.kind, change.path, change.added])).toEqual([
+      ["update", "src/things/index.ts", 2],
+    ]);
+    writeFileSync(join(root, "src/things/index.ts"), changes[0]?.content ?? "");
+    expect(plan(twice, vars, config).map((change) => change.kind)).toEqual(["unchanged"]);
+  });
+
   test("a template can't write outside the project", () => {
     const root = project("escape", { "package.json": "{}" });
     const config = loadConfig(root);
@@ -223,6 +268,19 @@ describe("engine", () => {
       inject: [],
     };
     expect(() => plan(evil, nameVars("x"), config)).toThrow("outside the project");
+  });
+
+  test("--set values: confirms, lists and multiselects", () => {
+    const prompt = (type: "confirm" | "list" | "multiselect" | "text") => ({
+      name: "x",
+      message: "x",
+      type,
+    });
+    expect(parseSetValue("yes", prompt("confirm"))).toBe(true);
+    expect(parseSetValue("no", prompt("confirm"))).toBe(false);
+    expect(parseSetValue(" id, page,,", prompt("list"))).toEqual(["id", "page"]);
+    expect(parseSetValue("", prompt("multiselect"))).toEqual([]);
+    expect(parseSetValue("a, b", prompt("text"))).toBe("a, b");
   });
 
   test("importsFor: ./ paths become relative to each file; packages stay", () => {

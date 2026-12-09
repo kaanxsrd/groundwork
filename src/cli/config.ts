@@ -24,6 +24,8 @@ export interface CliConfig {
     readonly schemaIndex: string;
     readonly settings: string;
     readonly scripts: string;
+    /** Any other folder your templates need, as `{{paths.<name>}}`. */
+    readonly [name: string]: string;
   };
   /**
    * How generated files import your code. A package or alias (`@/lib/groundwork`, `@repo/db`) is
@@ -41,6 +43,8 @@ export interface CliConfig {
   readonly format: "auto" | "biome" | "prettier" | "none";
   /** The project's own templates, one folder each. */
   readonly templates: string;
+  /** The built-in templates `make` offers: all of them for the preset, none, or these. */
+  readonly builtins: boolean | readonly string[];
   /** Dependencies the project has, for templates that adapt (`deps.zod`). */
   readonly deps: Readonly<Record<string, boolean>>;
 }
@@ -57,6 +61,7 @@ export interface ConfigFile {
   readonly apiKeys?: Partial<CliConfig["apiKeys"]>;
   readonly format?: CliConfig["format"];
   readonly templates?: string;
+  readonly builtins?: CliConfig["builtins"];
 }
 
 interface PackageJson {
@@ -277,6 +282,7 @@ export function loadConfig(cwd: string, explicit?: string): CliConfig {
     file,
     preset,
     paths: {
+      ...user.paths,
       jobs: user.paths?.jobs ?? under("jobs"),
       features: user.paths?.features ?? under("features"),
       routes: user.paths?.routes ?? under("app/api"),
@@ -306,6 +312,7 @@ export function loadConfig(cwd: string, explicit?: string): CliConfig {
     apiKeys: { namespace: user.apiKeys?.namespace ?? found.namespace ?? null },
     format: user.format ?? "auto",
     templates: user.templates ?? ".groundwork/templates",
+    builtins: user.builtins ?? true,
     deps,
   };
 }

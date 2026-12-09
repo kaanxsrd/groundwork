@@ -18,13 +18,14 @@ export interface Prompt {
   /** The variable the answer goes in. */
   readonly name: string;
   readonly message: string;
-  readonly type: "text" | "confirm" | "select" | "multiselect";
+  /** `list` is text read as a comma-separated list: `id, page` → `["id", "page"]`. */
+  readonly type: "text" | "confirm" | "select" | "multiselect" | "list";
   readonly choices?: readonly (string | Choice)[] | undefined;
   /** A default, which can use other variables: `"{{kebab}}:write"`. */
   readonly default?: string | boolean | readonly string[] | undefined;
   /** Only asked when this variable (or `a == "b"`) is true. */
   readonly when?: string | undefined;
-  /** For text: a regular expression the answer has to match. */
+  /** For text, and each item of a list: a regular expression it has to match. */
   readonly pattern?: string | undefined;
 }
 
@@ -205,19 +206,23 @@ export function plan(
       }
       continue;
     }
+    // one entry per file, however many injections go into it
+    const existing = changes.findIndex((change) => change.path === path && change.kind !== "skip");
+    const previous = existing === -1 ? undefined : changes[existing];
     if (current.includes(addition.trim())) {
-      changes.push({ kind: "unchanged", path, content: current, reason: "already there" });
+      if (!previous) {
+        changes.push({ kind: "unchanged", path, content: current, reason: "already there" });
+      }
       continue;
     }
     const next = insertLines(current, addition, injection, fileVars, source);
-    const existing = changes.findIndex((change) => change.path === path && change.kind !== "skip");
     const added = addition.replace(/\n$/, "").split("\n").length;
-    if (existing !== -1) {
-      const previous = changes[existing];
-      changes[existing] = { kind: previous?.kind ?? "update", path, content: next, added };
-    } else {
-      changes.push({ kind: "update", path, content: next, added });
-    }
+    const change: Change =
+      previous && previous.kind !== "unchanged"
+        ? { ...previous, content: next, added: (previous.added ?? 0) + added }
+        : { kind: "update", path, content: next, added };
+    if (previous) changes[existing] = change;
+    else changes.push(change);
     planned.set(path, next);
   }
   return changes;
@@ -250,27 +255,45 @@ export function format(files: readonly string[], config: CliConfig): string | nu
       return null;
     }
   };
-  const formatters: [string, string | null, string[]][] = [
-    ["biome", tryResolve("@biomejs/biome/bin/biome"), ["format", "--write", ...code]],
-    ["prettier", tryResolve("prettier/bin/prettier.cjs"), ["--write", ...code]],
+  // Biome's `check` without the linter formats and sorts imports, as `biome ci` wants them;
+  // an older Biome, or a file it can't fix, gets `format` alone
+  const formatters: [string, string | null, string[][]][] = [
+    [
+      "biome",
+      tryResolve("@biomejs/biome/bin/biome"),
+      [
+        ["check", "--write", "--linter-enabled=false", ...code],
+        ["format", "--write", ...code],
+      ],
+    ],
+    ["prettier", tryResolve("prettier/bin/prettier.cjs"), [["--write", ...code]]],
   ];
-  for (const [name, bin, args] of formatters) {
+  for (const [name, bin, attempts] of formatters) {
     if (config.format !== "auto" && config.format !== name) continue;
     if (bin === null) continue;
-    const result = spawnSync(process.execPath, [bin, ...args], {
-      cwd: config.root,
-      stdio: "ignore",
-      timeout: 30_000,
-    });
-    return result.status === 0 ? name : `${name} (failed)`;
+    for (const args of attempts) {
+      const result = spawnSync(process.execPath, [bin, ...args], {
+        cwd: config.root,
+        stdio: "ignore",
+        timeout: 30_000,
+      });
+      if (result.status === 0) return name;
+    }
+    return `${name} (failed)`;
   }
   return null;
 }
 
-/** The value of a `--set key=value`: `true`, `false`, a comma list for multiselects, or text. */
+/** Splits `a, b,,c` into `["a", "b", "c"]`. */
+export const splitList = (raw: string): string[] =>
+  raw
+    .split(",")
+    .map((part) => part.trim())
+    .filter(Boolean);
+
+/** The value of a `--set key=value`: `true`, `false`, a comma list for lists and multiselects, or text. */
 export function parseSetValue(raw: string, prompt: Prompt | undefined): Value {
   if (prompt?.type === "confirm") return raw === "true" || raw === "yes" || raw === "1";
-  if (prompt?.type === "multiselect")
-    return raw === "" ? [] : raw.split(",").map((part) => part.trim());
+  if (prompt?.type === "multiselect" || prompt?.type === "list") return splitList(raw);
   return raw;
 }

@@ -40,7 +40,9 @@ export const cases = {
   upper: (text: string) => text.toUpperCase(),
 } as const;
 
-type Filter = keyof typeof cases;
+/** What `{{x | filter}}` can use: the cases, and `json` for a quoted, escaped string literal. */
+const FILTERS = { ...cases, json: (text: string) => JSON.stringify(text) } as const;
+type Filter = keyof typeof FILTERS;
 
 /** A singular of an English plural, good enough for table names: `invoices` → `invoice`. */
 export function singular(text: string): string {
@@ -202,12 +204,12 @@ function evaluate(expression: string, vars: Vars, source: string, line: number):
   const [path, ...filters] = expression.split("|").map((part) => part.trim());
   let value = lookup(vars, path ?? "", source, line);
   for (const filter of filters) {
-    if (!(filter in cases)) {
+    if (!(filter in FILTERS)) {
       throw new CliError(
-        `${source}:${line}: unknown filter "${filter}". Use one of ${Object.keys(cases).join(", ")}.`,
+        `${source}:${line}: unknown filter "${filter}". Use one of ${Object.keys(FILTERS).join(", ")}.`,
       );
     }
-    value = cases[filter as Filter](String(value ?? ""));
+    value = FILTERS[filter as Filter](String(value ?? ""));
   }
   return value;
 }

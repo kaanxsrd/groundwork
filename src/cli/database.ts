@@ -135,7 +135,7 @@ export async function connect(config: CliConfig): Promise<Connection> {
       if (!Pool) {
         throw new CliError(
           "No Postgres driver found.",
-          "Install `postgres` or `pg` in the project, or run the CLI with Bun (`bunx --bun groundwork`), which has one built in.",
+          "Install `postgres` or `pg` in the project, or run the CLI with Bun (`bunx --bun @vantedev/groundwork`), which has one built in.",
         );
       }
       const pool = new Pool({ connectionString: url, max: 4 });

@@ -13,6 +13,7 @@ import {
   type Prompt,
   parseSetValue,
   plan,
+  splitList,
   type Template,
   write,
 } from "../make/engine.ts";
@@ -88,11 +89,14 @@ function choicesOf(prompt: Prompt) {
 
 function defaultOf(prompt: Prompt, vars: Vars, source: string): Value {
   const fallback = prompt.default;
-  if (typeof fallback === "string") return render(fallback, vars, `${source} (default)`);
+  if (typeof fallback === "string") {
+    const rendered = render(fallback, vars, `${source} (default)`);
+    return prompt.type === "list" ? splitList(rendered) : rendered;
+  }
   if (Array.isArray(fallback)) return fallback.map(String);
   if (typeof fallback === "boolean") return fallback;
   if (prompt.type === "confirm") return false;
-  if (prompt.type === "multiselect") return [];
+  if (prompt.type === "multiselect" || prompt.type === "list") return [];
   if (prompt.type === "select") return choicesOf(prompt)[0]?.value ?? "";
   return "";
 }
@@ -115,10 +119,13 @@ function validate(prompt: Prompt, value: Value, source: string): void {
       );
     }
   }
-  if (prompt.type === "text" && prompt.pattern && !new RegExp(prompt.pattern).test(String(value))) {
-    throw new CliError(
-      `${source}: ${prompt.name} "${String(value)}" doesn't match ${prompt.pattern}.`,
-    );
+  if (prompt.pattern && (prompt.type === "text" || prompt.type === "list")) {
+    const pattern = new RegExp(prompt.pattern);
+    const items = Array.isArray(value) ? value.map(String) : [String(value)];
+    const wrong = items.find((item) => !pattern.test(item));
+    if (wrong !== undefined) {
+      throw new CliError(`${source}: ${prompt.name} "${wrong}" doesn't match ${prompt.pattern}.`);
+    }
   }
 }
 
@@ -161,6 +168,17 @@ async function answer(
         choices: choicesOf(prompt),
         default: Array.isArray(fallback) ? fallback.map(String) : [],
       });
+    } else if (prompt.type === "list") {
+      const pattern = prompt.pattern ? new RegExp(prompt.pattern) : null;
+      const answer = await text({
+        message: `${prompt.message} ${c.dim("(separate with commas)")}`,
+        default: Array.isArray(fallback) ? fallback.join(", ") : String(fallback ?? ""),
+        validate: (input) => {
+          const wrong = splitList(input).find((item) => pattern && !pattern.test(item));
+          return wrong === undefined ? null : `"${wrong}" has to match ${prompt.pattern}`;
+        },
+      });
+      value = splitList(answer);
     } else {
       const pattern = prompt.pattern ? new RegExp(prompt.pattern) : null;
       value = await text({

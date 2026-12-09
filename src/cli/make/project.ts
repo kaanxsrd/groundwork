@@ -103,9 +103,12 @@ export function projectTemplates(config: CliConfig): Template[] {
 export function allTemplates(config: CliConfig): Template[] {
   const own = projectTemplates(config);
   const names = new Set(own.map((template) => template.name));
+  const offered = (name: string) =>
+    typeof config.builtins === "boolean" ? config.builtins : config.builtins.includes(name);
   const builtin = BUILTIN_TEMPLATES.filter(
     (template) =>
       !names.has(template.name) &&
+      offered(template.name) &&
       (template.presets === undefined || template.presets.includes(config.preset)),
   );
   return [...own, ...builtin];
