@@ -187,6 +187,7 @@ const jobsShow: Command = {
       row("priority", String(job.priority)),
       ...(job.schedule ? [row("schedule", job.schedule)] : []),
       ...(job.dedupeKey ? [row("dedupe key", job.dedupeKey)] : []),
+      ...(job.concurrencyKey ? [row("concurrency key", job.concurrencyKey)] : []),
       row("created", at(job.createdAt)),
       row("run at", at(job.runAt)),
       row("started", at(job.startedAt)),
@@ -334,6 +335,11 @@ const jobsEnqueue: Command = {
       value: "key",
       description: "Skip it when a job with this key is waiting",
     },
+    "concurrency-key": {
+      type: "string",
+      value: "key",
+      description: "Run it one at a time with other jobs with this key",
+    },
   },
   examples: ['groundwork jobs enqueue email.receipt --payload \'{"orderId":"o_123"}\''],
   async run(context, args) {
@@ -355,10 +361,13 @@ const jobsEnqueue: Command = {
     const delay = duration(str(args.values, "delay"), "delay");
     const priority = str(args.values, "priority");
     const dedupeKey = str(args.values, "dedupe-key");
+    // The type's own concurrencyKey lives in the app's define(), which this process doesn't load.
+    const concurrencyKey = str(args.values, "concurrency-key");
     const result = await handle.enqueue(payload, {
       ...(delay ? { delay } : {}),
       ...(priority !== undefined ? { priority: Number(priority) } : {}),
       ...(dedupeKey ? { dedupeKey } : {}),
+      ...(concurrencyKey ? { concurrencyKey } : {}),
     });
     context.out(result, () => [
       `${c.green(symbols.ok)} Enqueued ${c.lavender(type)} ${c.dim(JSON.stringify(result))}`,

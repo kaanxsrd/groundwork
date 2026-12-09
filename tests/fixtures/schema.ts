@@ -13,6 +13,7 @@ export const {
   counters,
   settings,
   bursts,
+  locks,
 } = groundworkTables();
 
 // A second set with another prefix in its own Postgres schema, to prove both options end to end.
@@ -28,6 +29,7 @@ export const {
   counters: altCounters,
   settings: altSettings,
   bursts: altBursts,
+  locks: altLocks,
 } = groundworkTables({
   prefix: "alt_",
   schema: "groundwork_alt",

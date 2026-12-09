@@ -7,6 +7,7 @@ import {
   GitMerge,
   Globe,
   KeyRound,
+  LockKeyhole,
   type LucideIcon,
   Repeat2,
   ScrollText,
@@ -116,6 +117,12 @@ const MODULES: { icon: LucideIcon; title: string; href: string; text: string }[]
     href: "/docs/bursts",
     text: "Trips when enough different members hit a scope within a window, such as a raid, with exactly one alert per trip.",
   },
+  {
+    icon: LockKeyhole,
+    title: "Distributed locks",
+    href: "/docs/locks",
+    text: "One holder per name across every process, leases that free a crashed holder's locks, and fencing tokens.",
+  },
 ];
 
 const RUNTIMES: { icon: LucideIcon; name: string; href: string }[] = [
@@ -161,14 +168,14 @@ function Hero() {
       <div className="mx-auto grid max-w-6xl grid-cols-1 items-center gap-14 px-6 pt-16 pb-20 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] lg:pt-28">
         <div className="animate-rise">
           <Link
-            href="/docs/jobs#waking-workers-at-once"
+            href="/docs/locks"
             className="group mb-6 inline-flex items-center gap-2 rounded-full border bg-fd-card/70 py-1 pr-3 pl-1 text-xs backdrop-blur transition-colors hover:border-fd-primary/50"
           >
             <span className="rounded-full bg-fd-primary px-2 py-0.5 font-medium font-mono text-fd-primary-foreground">
               v{version}
             </span>
             <span className="text-fd-muted-foreground">
-              Workers wake at once with LISTEN/NOTIFY
+              Distributed locks, and jobs one at a time per key
             </span>
             <ArrowRight className="group-hover:translate-x-0.5 size-3 text-fd-muted-foreground transition-transform" />
           </Link>
@@ -337,7 +344,7 @@ function Modules() {
           <ArrowRight className="group-hover:translate-x-0.5 size-4 transition-transform" />
         </Link>
       </div>
-      <div className="mt-12 grid gap-px overflow-hidden rounded-2xl border bg-fd-border sm:grid-cols-2 lg:grid-cols-3">
+      <div className="mt-12 grid gap-px overflow-hidden rounded-2xl border bg-fd-border sm:grid-cols-2 xl:grid-cols-5">
         {MODULES.map((module) => (
           <Link
             key={module.title}
@@ -365,7 +372,7 @@ function Notify() {
       <div className="mx-auto grid max-w-6xl grid-cols-1 items-center gap-12 px-6 py-24 lg:grid-cols-2">
         <div>
           <SectionHeading
-            eyebrow={`New in ${version.split(".").slice(0, 2).join(".")}`}
+            eyebrow="Since 1.3"
             title="Jobs start in milliseconds, not at the next poll."
             text="With jobs: { notify: true }, enqueueing wakes idle workers through Postgres LISTEN/NOTIFY, in the same statement. Inside your transaction, the notification goes out on commit, and never on rollback."
           />

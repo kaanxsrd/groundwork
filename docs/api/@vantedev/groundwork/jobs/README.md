@@ -105,6 +105,17 @@ One job for `enqueueMany`: its payload, and `enqueue`'s options except `tx` and 
 
 #### Properties
 
+##### concurrencyKey?
+
+> `readonly` `optional` **concurrencyKey?**: `string` \| `null`
+
+Overrides the type's `concurrencyKey`: of the jobs with this key, of any type, only one runs
+at a time. `null` runs this job without a key. Needs the column added in 1.5.
+
+###### Inherited from
+
+[`EnqueueOptions`](#enqueueoptions).[`concurrencyKey`](#concurrencykey-1)
+
 ##### dedupeKey?
 
 > `readonly` `optional` **dedupeKey?**: `string`
@@ -176,6 +187,13 @@ Enqueue inside this transaction: the jobs only exist if it commits.
 ### EnqueueOptions
 
 #### Properties
+
+##### concurrencyKey?
+
+> `readonly` `optional` **concurrencyKey?**: `string` \| `null`
+
+Overrides the type's `concurrencyKey`: of the jobs with this key, of any type, only one runs
+at a time. `null` runs this job without a key. Needs the column added in 1.5.
 
 ##### dedupeKey?
 
@@ -324,6 +342,12 @@ this worker no longer holds the job. Needs the `progress` column (added in 1.1.0
 
 `JobOptions.backoff`
 
+##### concurrencyKey?
+
+> `readonly` `optional` **concurrencyKey?**: [`ConcurrencyKey`](#concurrencykey-5)\<`TPayload`\>
+
+Runs the jobs that share a key one at a time; see [ConcurrencyKey](#concurrencykey-5).
+
 ##### maxAttempts?
 
 > `readonly` `optional` **maxAttempts?**: `number`
@@ -425,6 +449,12 @@ Annotate `payload` to type `enqueue`: `run(payload: { orderId: string }) {…}`.
 ###### Inherited from
 
 `JobOptions.backoff`
+
+##### concurrencyKey?
+
+> `readonly` `optional` **concurrencyKey?**: [`ConcurrencyKey`](#concurrencykey-5)\<[`InferInput`](namespaces/StandardSchemaV1.md#inferinput)\<`TSchema`\>\>
+
+Runs the jobs that share a key one at a time; see [ConcurrencyKey](#concurrencykey-5).
 
 ##### maxAttempts?
 
@@ -682,6 +712,12 @@ Every time a worker claimed it, whatever was replaced or retried since.
 ##### completedAt
 
 > `readonly` **completedAt**: `Date` \| `null`
+
+##### concurrencyKey
+
+> `readonly` **concurrencyKey**: `string` \| `null`
+
+`null` for a job without one, and for every job before the 1.5 migration.
 
 ##### createdAt
 
@@ -1448,6 +1484,26 @@ last delay repeats. `["30s", "2m", "10m", "30m", "1h"]` retries after 30 seconds
 ###### max?
 
 > `readonly` `optional` **max?**: `undefined`
+
+***
+
+### ConcurrencyKey
+
+> **ConcurrencyKey**\<`TPayload`\> = `string` \| ((`payload`) => `string` \| `null` \| `undefined`)
+
+Jobs that share a concurrency key run one at a time, across every worker and every type: a
+string for the whole type, or a function of the payload. The function returning `null` or
+`undefined` runs that job without one. Needs the `concurrency_key` column added in 1.5.
+
+```ts
+concurrencyKey: (payload) => `guild:${payload.guildId}`,
+```
+
+#### Type Parameters
+
+##### TPayload
+
+`TPayload`
 
 ***
 

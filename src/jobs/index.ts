@@ -30,6 +30,7 @@ export { createJobs, type JobsOptions } from "./jobs.ts";
 export type {
   BackoffOptions,
   CancelOptions,
+  ConcurrencyKey,
   CronScheduleOptions,
   EnqueueManyItem,
   EnqueueManyOptions,

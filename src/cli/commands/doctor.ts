@@ -34,6 +34,7 @@ const TABLE_NAMES: Readonly<Record<string, string>> = {
   counters: "counters",
   settings: "settings",
   bursts: "bursts",
+  locks: "locks",
 };
 
 /** The tables `groundworkTables()` makes, keyed by module. */

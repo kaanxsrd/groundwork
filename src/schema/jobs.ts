@@ -26,6 +26,9 @@ export const JOB_STATUSES = ["pending", "running", "completed", "failed", "cance
  *   claim is still the latest. It never goes down, so a worker that stalled can't match again
  *   after a replace or retry resets `attempts`.
  * - `dedupe_key` is unique per type while a job is pending or running.
+ * - `concurrency_key` (added in 1.5) is unique, across types, among running jobs: jobs that share
+ *   one run one at a time. The claim skips a key that's running; the index settles a race between
+ *   two workers claiming the same key at once.
  *
  * Status is `text` with a check constraint rather than a Postgres enum, because an enum would
  * have to be exported separately for drizzle-kit to create it.
@@ -35,6 +38,7 @@ export function buildJobsTable<TSchema extends string | undefined>(factory: Tabl
   const tableName = factory.name("jobs");
   const claimIndex = factory.name("jobs_claim_idx");
   const dedupeIndex = factory.name("jobs_dedupe_idx");
+  const concurrencyIndex = factory.name("jobs_concurrency_idx");
   const finishedIndex = factory.name("jobs_finished_idx");
   const statusCheck = factory.name("jobs_status_check");
   return factory.table(
@@ -52,6 +56,7 @@ export function buildJobsTable<TSchema extends string | undefined>(factory: Tabl
       lockedUntil: timestamp("locked_until", { withTimezone: true }),
       lockedBy: text("locked_by"),
       dedupeKey: text("dedupe_key"),
+      concurrencyKey: text("concurrency_key"),
       lastError: text("last_error"),
       result: jsonb("result").$type<unknown>(),
       // `{ claim, value }`: what the handler last reported with context.progress(), and which
@@ -69,6 +74,9 @@ export function buildJobsTable<TSchema extends string | undefined>(factory: Tabl
       uniqueIndex(dedupeIndex)
         .on(t.type, t.dedupeKey)
         .where(sql`dedupe_key is not null and status in ('pending', 'running')`),
+      uniqueIndex(concurrencyIndex)
+        .on(t.concurrencyKey)
+        .where(sql`concurrency_key is not null and status = 'running'`),
       index(finishedIndex)
         .on(t.completedAt)
         .where(sql`status in ('completed', 'failed', 'cancelled')`),
