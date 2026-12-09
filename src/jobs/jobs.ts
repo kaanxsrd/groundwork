@@ -1686,8 +1686,13 @@ export function createJobs(options: JobsOptions): Jobs {
           } else if (claimed.length < free) {
             // Nothing more is due right now.
             if (settings.mode === "once") {
-              if (inFlight.size === 0) break;
-              await nextFinish(); // a finishing job may have enqueued another
+              if (inFlight.size > 0) {
+                await nextFinish(); // a finishing job may have enqueued another
+              } else if (!woken) {
+                break;
+              }
+              // Otherwise a job finished during this round's claim, after the claim had looked:
+              // it may have freed a concurrency key or enqueued another, so look again.
             } else if (listening) {
               // Notifications wake it for new jobs. Delayed jobs, retries and schedules send
               // none when they come due, so it sleeps until the first of them.

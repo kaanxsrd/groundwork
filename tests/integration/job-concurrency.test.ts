@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { sql } from "drizzle-orm";
+import { type SQL, sql } from "drizzle-orm";
+import { PgDialect } from "drizzle-orm/pg-core";
+import type { GroundworkDatabase } from "../../src/internal/db.ts";
 import { isGroundworkError } from "../../src/internal/errors.ts";
 import { createJobs } from "../../src/jobs/index.ts";
 import { jobSchedules, jobs as jobsTable } from "../fixtures/schema.ts";
@@ -131,6 +133,42 @@ describe("job concurrency keys", () => {
     release();
     await worker;
     expect(order.indexOf("end first")).toBeLessThan(order.indexOf("start second"));
+  });
+
+  test("runOnce() doesn't stop while a job that freed a key finished during its claim", async () => {
+    // Each claim answers 150ms late, so the keyed job finishes while a claim that found its key
+    // taken is on its way back, and nothing is in flight when it gets back.
+    const dialect = new PgDialect();
+    const real = database.current.db;
+    const slowClaims = {
+      async execute(query: SQL) {
+        const result = await real.execute(query);
+        if (dialect.sqlToQuery(query).sql.includes("skip locked")) await sleep(150);
+        return result;
+      },
+    } as unknown as GroundworkDatabase;
+    const jobs = createJobs({
+      db: slowClaims,
+      table: jobsTable,
+      schedulesTable: jobSchedules,
+      logger: recordingLogger(),
+    });
+    const key = unique("slow");
+    const ran: string[] = [];
+    const keyed = jobs.define(unique("keyed"), {
+      concurrencyKey: key,
+      async run(payload: { n: number }) {
+        await sleep(50);
+        ran.push(`keyed ${payload.n}`);
+      },
+    });
+    // It finishes at once, so the worker claims again while the first keyed job runs.
+    const quick = jobs.define(unique("quick"), { run: () => ran.push("quick") });
+    await keyed.enqueue({ n: 1 });
+    await keyed.enqueue({ n: 2 });
+    await quick.enqueue({});
+    expect(await jobs.runOnce({ budget: "10s" })).toMatchObject({ completed: 3 });
+    expect(ran.sort()).toEqual(["keyed 1", "keyed 2", "quick"]);
   });
 
   test("a job whose worker died keeps its key, and runs again before the next one", async () => {
