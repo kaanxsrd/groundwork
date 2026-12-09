@@ -4,6 +4,7 @@ import type { GroundworkDatabase } from "../internal/db.ts";
 import { type Duration, MAX_TIMER_MS, parseDuration } from "../internal/duration.ts";
 import { GroundworkError } from "../internal/errors.ts";
 import { consoleLogger, createOnceLogger, type Logger } from "../internal/logger.ts";
+import { createTelemetry, type OpenTelemetryApi, traced } from "../internal/telemetry.ts";
 import type { RateLimitsTable } from "../schema/rate-limits.ts";
 import { memoryStoreImplementation } from "./memory-store.ts";
 import {
@@ -63,6 +64,8 @@ interface CommonOptions {
   readonly clock?: Clock | undefined;
   /** Defaults to `console` (warnings and errors only). */
   readonly logger?: Logger | undefined;
+  /** Your `@opentelemetry/api` (`import * as otel from "@opentelemetry/api"`), to trace each check. Defaults to no tracing. */
+  readonly opentelemetry?: OpenTelemetryApi | undefined;
 }
 
 export type RateLimiterOptions = CommonOptions &
@@ -135,6 +138,7 @@ export function createRateLimiter(options: RateLimiterOptions): RateLimiter {
   const fallbackClock = clock ?? systemClock;
   const logger = options.logger ?? consoleLogger;
   const once = createOnceLogger(logger);
+  const telemetry = createTelemetry(options.opentelemetry);
 
   let store: Store;
   if (options.store !== undefined) {
@@ -212,7 +216,7 @@ export function createRateLimiter(options: RateLimiterOptions): RateLimiter {
     const rule = normalizeRule(ruleOptions);
     const mode = rule.onError ?? defaultOnError;
 
-    return {
+    const defined: RateLimitRule = {
       name: rule.name,
       algorithm: rule.algorithm,
       async check(subject: string, checkOptions?: CheckOptions): Promise<RateLimitResult> {
@@ -247,6 +251,21 @@ export function createRateLimiter(options: RateLimiterOptions): RateLimiter {
         await memory.reset(key);
         await store.reset(key, resetOptions);
       },
+    };
+    return {
+      ...defined,
+      check: traced(telemetry, "groundwork.rate_limit.check", defined.check, {
+        start: (_subject, checkOptions) => ({
+          "groundwork.rate_limit.rule": rule.name,
+          "groundwork.rate_limit.cost":
+            typeof checkOptions?.cost === "number" ? checkOptions.cost : 1,
+        }),
+        result: (result) => ({
+          "groundwork.rate_limit.allowed": result.allowed,
+          "groundwork.rate_limit.remaining": result.remaining,
+          ...(result.degraded ? { "groundwork.rate_limit.degraded": result.degraded } : {}),
+        }),
+      }),
     };
   }
 

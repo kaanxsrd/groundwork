@@ -49,6 +49,7 @@ import type { Duration } from "./internal/duration.ts";
 import { GroundworkError } from "./internal/errors.ts";
 import type { Logger } from "./internal/logger.ts";
 import { hasTableColumns } from "./internal/table.ts";
+import { createTelemetry, type OpenTelemetryApi } from "./internal/telemetry.ts";
 import { createJobs } from "./jobs/jobs.ts";
 import type { Jobs } from "./jobs/types.ts";
 import { createLocks } from "./locks/locks.ts";
@@ -84,6 +85,7 @@ export {
   type Logger,
   pinoLogger,
 } from "./internal/logger.ts";
+export type { OpenTelemetryApi } from "./internal/telemetry.ts";
 
 export interface GroundworkOptions<
   TAuditAction extends string = never,
@@ -138,6 +140,12 @@ export interface GroundworkOptions<
   readonly logger?: Logger | undefined;
   /** Defaults to each store's own clock. Inject one in tests. */
   readonly clock?: Clock | undefined;
+  /**
+   * Your `@opentelemetry/api` (`import * as otel from "@opentelemetry/api"`). Jobs, rate limits,
+   * API keys, idempotency, locks and tokens then record spans, and a job's run continues the trace
+   * of the request that enqueued it. Defaults to no tracing.
+   */
+  readonly opentelemetry?: OpenTelemetryApi | undefined;
   readonly rateLimit?:
     | {
         /** Defaults to `"memory"`. */
@@ -303,7 +311,7 @@ export function createGroundwork<
   if (typeof options !== "object" || options === null) {
     throw new GroundworkError("invalid_config", "createGroundwork needs an options object.");
   }
-  const { db, tables, secret, previousSecrets, logger, clock } = options;
+  const { db, tables, secret, previousSecrets, logger, clock, opentelemetry } = options;
   if (!db || typeof db.execute !== "function") {
     throw new GroundworkError("invalid_config", "db must be a Drizzle Postgres database.");
   }
@@ -316,11 +324,15 @@ export function createGroundwork<
   // A plain secret fails at startup, not on the first request; a function fails on first use.
   checkSecretSource(secret);
   checkPreviousSecrets(previousSecrets);
+  // Something other than the API module fails at startup.
+  createTelemetry(opentelemetry);
 
+  const traces = opentelemetry === undefined ? {} : { opentelemetry };
   const shared = {
     secret,
     ...(logger === undefined ? {} : { logger }),
     ...(clock === undefined ? {} : { clock }),
+    ...traces,
   };
   // Only the modules whose stored hashes are worth keeping across a change of secret take these.
   const previous = previousSecrets === undefined ? {} : { previousSecrets };
@@ -457,6 +469,7 @@ export function createGroundwork<
       notify: config.notify,
       clock,
       logger,
+      ...traces,
     });
     const canRateLimit = options.rateLimit?.store !== undefined || tables.rateLimits !== undefined;
     if (config.rateLimitCleanup !== false && canRateLimit) {
@@ -528,7 +541,7 @@ export function createGroundwork<
   function getLocks(): Locks {
     if (locks) return locks;
     const table = addedTable<LocksTable>(tables.locks, LOCK_COLUMNS, "locks", "locks");
-    locks = createLocks({ db, table, clock, logger });
+    locks = createLocks({ db, table, clock, logger, ...traces });
     return locks;
   }
 

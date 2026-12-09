@@ -1083,6 +1083,14 @@ defaults to `"30s"`. Set it on every process that enqueues or works. Needs postg
 Bun SQL or a node-postgres `Pool` on a direct connection (not a transaction pooler); without
 one, `work()` polls as usual. Defaults to `false`.
 
+##### opentelemetry?
+
+> `readonly` `optional` **opentelemetry?**: [`OpenTelemetryApi`](../../groundwork.md#opentelemetryapi)
+
+Your `@opentelemetry/api` (`import * as otel from "@opentelemetry/api"`), to trace enqueueing
+and each run. A run continues the trace of the request that enqueued it, once the jobs table
+has the 1.7 `trace_context` column. Defaults to no tracing.
+
 ##### random?
 
 > `readonly` `optional` **random?**: () => `number`

@@ -701,6 +701,14 @@ Each running process needs its own: two that share one can finish each other's j
 
 Defaults to `console` (warnings and errors only).
 
+##### opentelemetry?
+
+> `readonly` `optional` **opentelemetry?**: [`OpenTelemetryApi`](#opentelemetryapi)
+
+Your `@opentelemetry/api` (`import * as otel from "@opentelemetry/api"`). Jobs, rate limits,
+API keys, idempotency, locks and tokens then record spans, and a job's run continues the trace
+of the request that enqueued it. Defaults to no tracing.
+
 ##### previousSecrets?
 
 > `readonly` `optional` **previousSecrets?**: [`PreviousSecretsSource`](#previoussecretssource)
@@ -919,6 +927,135 @@ What groundwork logs through. `console` fits as is; wrap pino in [pinoLogger](#p
 ###### Returns
 
 `void`
+
+***
+
+### OpenTelemetryApi
+
+The parts of `@opentelemetry/api` groundwork uses. Pass the module itself:
+
+```ts
+import * as otel from "@opentelemetry/api";
+const gw = createGroundwork({ db, tables, secret, opentelemetry: otel });
+```
+
+#### Properties
+
+##### context
+
+> `readonly` **context**: `object`
+
+###### active()
+
+> **active**(): `unknown`
+
+###### Returns
+
+`unknown`
+
+###### with()
+
+> **with**\<`T`\>(`context`, `fn`): `T`
+
+###### Type Parameters
+
+###### T
+
+`T`
+
+###### Parameters
+
+###### context
+
+`unknown`
+
+###### fn
+
+() => `T`
+
+###### Returns
+
+`T`
+
+##### propagation
+
+> `readonly` **propagation**: `object`
+
+###### extract()
+
+> **extract**(`context`, `carrier`): `unknown`
+
+###### Parameters
+
+###### context
+
+`unknown`
+
+###### carrier
+
+`TraceCarrier`
+
+###### Returns
+
+`unknown`
+
+###### inject()
+
+> **inject**(`context`, `carrier`): `void`
+
+###### Parameters
+
+###### context
+
+`unknown`
+
+###### carrier
+
+`TraceCarrier`
+
+###### Returns
+
+`void`
+
+##### trace
+
+> `readonly` **trace**: `object`
+
+###### getTracer()
+
+> **getTracer**(`name`, `version?`): `OtelTracer`
+
+###### Parameters
+
+###### name
+
+`string`
+
+###### version?
+
+`string`
+
+###### Returns
+
+`OtelTracer`
+
+###### setSpan()
+
+> **setSpan**(`context`, `span`): `unknown`
+
+###### Parameters
+
+###### context
+
+`unknown`
+
+###### span
+
+`OtelSpan`
+
+###### Returns
+
+`unknown`
 
 ## Type Aliases
 

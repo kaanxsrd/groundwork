@@ -58,6 +58,29 @@ same statement that counts.
 
 `Promise`\<`number`\>
 
+##### consume()
+
+> **consume**(`subject`, `options`): `Promise`\<[`QuotaResult`](#quotaresult)\>
+
+Adds `amount` to `subject`'s current bucket only if the total stays within `limit`, for a
+quota such as 100 generations a month on the free plan. Calls at the same moment never take
+the total past the limit. A denied call counts nothing. Give a use back with
+`add(subject, -amount)`, if the work it paid for failed.
+
+###### Parameters
+
+###### subject
+
+`string`
+
+###### options
+
+[`QuotaOptions`](#quotaoptions)
+
+###### Returns
+
+`Promise`\<[`QuotaResult`](#quotaresult)\>
+
 ##### get()
 
 > **get**(`subject`, `options?`): `Promise`\<`number`\>
@@ -159,6 +182,28 @@ The sum over the range's buckets, or over every bucket kept if there's no range.
 ###### Returns
 
 `Promise`\<`number`\>
+
+##### usage()
+
+> **usage**(`subject`, `options`): `Promise`\<[`QuotaUsage`](#quotausage)\>
+
+Where `subject` stands against `limit` in the current bucket, without counting anything.
+
+###### Parameters
+
+###### subject
+
+`string`
+
+###### options
+
+###### limit
+
+`number`
+
+###### Returns
+
+`Promise`\<[`QuotaUsage`](#quotausage)\>
 
 ***
 
@@ -308,6 +353,120 @@ Count it in the bucket this time falls in, instead of now's.
 > `readonly` `optional` **tx?**: [`GroundworkDatabase`](../groundwork.md#groundworkdatabase)
 
 Write inside this transaction: it only counts if the transaction commits.
+
+***
+
+### QuotaOptions
+
+#### Properties
+
+##### amount?
+
+> `readonly` `optional` **amount?**: `number`
+
+How much this use counts. Defaults to 1; must be more than 0.
+
+##### limit
+
+> `readonly` **limit**: `number`
+
+The most the current bucket may hold, such as the subject's plan allows. 0 or more.
+
+##### tx?
+
+> `readonly` `optional` **tx?**: [`GroundworkDatabase`](../groundwork.md#groundworkdatabase)
+
+Count it inside this transaction: it only counts if the transaction commits.
+
+***
+
+### QuotaResult
+
+A subject's use of a quota in the current bucket.
+
+#### Extends
+
+- [`QuotaUsage`](#quotausage)
+
+#### Properties
+
+##### allowed
+
+> `readonly` **allowed**: `boolean`
+
+Whether it was counted: `false` when it would have taken the total past `limit`.
+
+##### limit
+
+> `readonly` **limit**: `number`
+
+###### Inherited from
+
+[`QuotaUsage`](#quotausage).[`limit`](#limit-2)
+
+##### remaining
+
+> `readonly` **remaining**: `number`
+
+`limit - used`, never below 0.
+
+###### Inherited from
+
+[`QuotaUsage`](#quotausage).[`remaining`](#remaining-1)
+
+##### resetsAt
+
+> `readonly` **resetsAt**: `Date` \| `null`
+
+When the bucket ends and the count starts again. `null` for `period: "all"`.
+
+###### Inherited from
+
+[`QuotaUsage`](#quotausage).[`resetsAt`](#resetsat-1)
+
+##### used
+
+> `readonly` **used**: `number`
+
+The bucket's total: after this use when it was allowed, as it stands when it wasn't.
+
+###### Inherited from
+
+[`QuotaUsage`](#quotausage).[`used`](#used-1)
+
+***
+
+### QuotaUsage
+
+A subject's use of a quota in the current bucket.
+
+#### Extended by
+
+- [`QuotaResult`](#quotaresult)
+
+#### Properties
+
+##### limit
+
+> `readonly` **limit**: `number`
+
+##### remaining
+
+> `readonly` **remaining**: `number`
+
+`limit - used`, never below 0.
+
+##### resetsAt
+
+> `readonly` **resetsAt**: `Date` \| `null`
+
+When the bucket ends and the count starts again. `null` for `period: "all"`.
+
+##### used
+
+> `readonly` **used**: `number`
+
+The bucket's total: after this use when it was allowed, as it stands when it wasn't.
 
 ## Type Aliases
 

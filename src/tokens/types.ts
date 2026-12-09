@@ -2,6 +2,7 @@ import type { Clock } from "../internal/clock.ts";
 import type { PreviousSecretsSource, SecretSource } from "../internal/crypto.ts";
 import type { GroundworkDatabase } from "../internal/db.ts";
 import type { Duration } from "../internal/duration.ts";
+import type { OpenTelemetryApi } from "../internal/telemetry.ts";
 import type { TokensTable } from "../schema/tokens.ts";
 
 export interface TokensOptions {
@@ -17,6 +18,8 @@ export interface TokensOptions {
   readonly previousSecrets?: PreviousSecretsSource | undefined;
   /** For tests: the time to use instead of the database's `now()`. */
   readonly clock?: Clock | undefined;
+  /** Your `@opentelemetry/api` (`import * as otel from "@opentelemetry/api"`), to trace each use of a token or code. Defaults to no tracing. */
+  readonly opentelemetry?: OpenTelemetryApi | undefined;
 }
 
 export interface TokenDefinition {

@@ -341,6 +341,12 @@ Time source. Defaults to the database's `now()`.
 
 Where a lost lock is reported. Defaults to the console.
 
+##### opentelemetry?
+
+> `readonly` `optional` **opentelemetry?**: [`OpenTelemetryApi`](../groundwork.md#opentelemetryapi)
+
+Your `@opentelemetry/api` (`import * as otel from "@opentelemetry/api"`), to trace `run` and `acquire`. Defaults to no tracing.
+
 ##### owner?
 
 > `readonly` `optional` **owner?**: `string`

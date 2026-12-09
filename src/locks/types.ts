@@ -2,6 +2,7 @@ import type { Clock } from "../internal/clock.ts";
 import type { GroundworkDatabase } from "../internal/db.ts";
 import type { Duration } from "../internal/duration.ts";
 import type { Logger } from "../internal/logger.ts";
+import type { OpenTelemetryApi } from "../internal/telemetry.ts";
 import type { LocksTable } from "../schema/locks.ts";
 
 export interface LocksOptions {
@@ -14,6 +15,8 @@ export interface LocksOptions {
   readonly logger?: Logger | undefined;
   /** Who holds the locks this process takes, unless `acquire` says otherwise. Defaults to `<hostname>:<pid>`. */
   readonly owner?: string | undefined;
+  /** Your `@opentelemetry/api` (`import * as otel from "@opentelemetry/api"`), to trace `run` and `acquire`. Defaults to no tracing. */
+  readonly opentelemetry?: OpenTelemetryApi | undefined;
 }
 
 export interface AcquireOptions {

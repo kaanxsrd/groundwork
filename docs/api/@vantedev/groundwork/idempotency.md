@@ -159,6 +159,12 @@ this while the request runs, so this is how soon a crashed request frees its key
 
 Defaults to `console` (warnings and errors only).
 
+##### opentelemetry?
+
+> `readonly` `optional` **opentelemetry?**: [`OpenTelemetryApi`](../groundwork.md#opentelemetryapi)
+
+Your `@opentelemetry/api` (`import * as otel from "@opentelemetry/api"`), to trace `handle` and `run`. Defaults to no tracing.
+
 ##### previousSecrets?
 
 > `readonly` `optional` **previousSecrets?**: [`PreviousSecretsSource`](../groundwork.md#previoussecretssource)

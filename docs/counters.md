@@ -38,6 +38,8 @@ Defining a counter does no I/O, so define them at module scope.
 | Method | Returns |
 | --- | --- |
 | `add(subject, amount = 1, { tx, at })` | The bucket's new total, in the same statement that adds, so `if (await dailyLoss.add(id, lost) > cap)` checks a cap without a race. `amount` may be negative. With `tx`, it only counts if your transaction commits. With `at`, it counts in that time's bucket. |
+| `consume(subject, { limit, amount = 1, tx })` | Counts `amount` only if the bucket's total stays within `limit`: a [quota](#quotas). Returns `{ allowed, used, limit, remaining, resetsAt }`. |
+| `usage(subject, { limit })` | `{ used, limit, remaining, resetsAt }` for the current bucket, without counting anything. |
 | `get(subject, { at })` | The current bucket's total, or the bucket `at` falls in. 0 if nothing was added. |
 | `series(subject, { from, to })` | One `{ start, value }` per bucket from the one `from` falls in to the one `to` (default now) falls in, oldest first, with 0 for empty buckets: ready for a chart. At most 1,000 buckets. |
 | `total(subject, { from, to })` | The sum over those buckets, or over every bucket kept if you give no range. |
@@ -48,6 +50,35 @@ Defining a counter does no I/O, so define them at module scope.
 Subjects are stored as you give them, since leaderboards return them, so don't put secrets in them. Up to 500 characters. One with `\u0000` or a lone surrogate is refused. Structure them so a prefix selects a group: `guild:1:user:2` lets `top({ prefix: "guild:1:" })` rank one guild.
 
 Values are `double precision`: whole numbers are exact up to 2^53.
+
+## Quotas
+
+A quota is a counter with a limit: 100 AI generations a month on the free plan, 5 exports a day, 3 invites per team for good. `consume()` adds to the bucket only if the total stays within the limit, in one statement, so uses at the same moment never get past it. A denied use counts nothing.
+
+```ts
+const generations = gw.counters.counter({ name: "ai.generations", period: "month", timezone: org.timezone });
+
+const quota = await generations.consume(org.id, { limit: PLANS[org.plan].generations });
+if (!quota.allowed) {
+  return Response.json({ error: "quota_exceeded", resetsAt: quota.resetsAt }, { status: 429 });
+}
+try {
+  return await generate();
+} catch (error) {
+  await generations.add(org.id, -1); // the generation failed: give the use back
+  throw error;
+}
+```
+
+- `limit` comes with each call, so it can follow the subject's plan: an upgrade applies at once, to the same bucket.
+- `amount` counts a use as more than one, such as the tokens a request used. A use larger than what's left is denied whole.
+- `used` is the bucket's total after the use, or as it stands when the use was denied, and `remaining` is `limit - used`, never below 0.
+- `resetsAt` is when the bucket ends, in the counter's time zone: midnight for `day`, the 1st for `month`. It's `null` for `period: "all"`.
+- With `tx`, the use only counts if your transaction commits, together with what it paid for.
+
+`usage(subject, { limit })` gives the same numbers without counting, for a "42 of 100 used this month" line in a dashboard.
+
+A quota is a fixed allowance per calendar period, per subject you can show. For a limit on how fast a client may call, such as 10 requests a second, use [rate limiting](rate-limiting.md): its windows start at each subject's first request, and it stores subjects only as hashes.
 
 ## Recipes
 

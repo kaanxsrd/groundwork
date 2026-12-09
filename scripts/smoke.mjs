@@ -85,6 +85,7 @@ step(`install into a fresh project (TypeScript ${tsVersions.join(", ")})`, () =>
       `"${tarball}"`,
       `drizzle-orm@${dev["drizzle-orm"]}`,
       `postgres@${dev.postgres}`,
+      `@opentelemetry/api@${dev["@opentelemetry/api"]}`,
       `@types/pg@${dev["@types/pg"]}`,
       `@types/node@${dev["@types/node"]}`,
       ...tsVersions.map((version) => `"ts-${version}@npm:typescript@${version}"`),

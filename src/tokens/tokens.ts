@@ -11,6 +11,7 @@ import { type GroundworkDatabase, jsonbParam, rowsOf, toNumber } from "../intern
 import { type Duration, parseDuration } from "../internal/duration.ts";
 import { GroundworkError } from "../internal/errors.ts";
 import { assertTableColumns } from "../internal/table.ts";
+import { createTelemetry, type SpanAttributes, traced } from "../internal/telemetry.ts";
 import { isStorable } from "../internal/text.ts";
 import { TOKEN_COLUMNS } from "../schema/tokens.ts";
 import type {
@@ -171,6 +172,15 @@ export function createTokens(options: TokensOptions): Tokens {
   if (options.secret === undefined) {
     throw new GroundworkError("invalid_config", "createTokens needs the app secret.");
   }
+  const telemetry = createTelemetry(options.opentelemetry);
+  /** What a span says about a use: the purpose, and whether it worked or why not. */
+  const outcome =
+    (purpose: string) =>
+    (result: { ok: boolean; reason?: string }): SpanAttributes => ({
+      "groundwork.token.purpose": purpose,
+      "groundwork.token.ok": result.ok,
+      ...(result.reason === undefined ? {} : { "groundwork.token.reason": result.reason }),
+    });
   const subkey = lazySubkey(options.secret, "tokens");
   const previousSubkeys = lazyPreviousSubkeys(options.previousSecrets, "tokens");
   const defined = new Set<string>();
@@ -398,8 +408,18 @@ export function createTokens(options: TokensOptions): Tokens {
           });
           return { ...issued, token };
         },
-        consume: (token, given) => find(token, given, true),
-        check: (token, given) => find(token, given, false),
+        consume: traced(
+          telemetry,
+          "groundwork.token.consume",
+          (token: string, given?: UseOptions) => find(token, given, true),
+          { result: outcome(checked) },
+        ),
+        check: traced(
+          telemetry,
+          "groundwork.token.check",
+          (token: string, given?: UseOptions) => find(token, given, false),
+          { result: outcome(checked) },
+        ),
         async revoke(target, given) {
           const where = revokeTarget(checked, target);
           return where === null ? 0 : revoke(useOptions(given).tx ?? db, where);
@@ -450,7 +470,7 @@ export function createTokens(options: TokensOptions): Tokens {
       };
       const hashesOf = (subject: string, code: string) => hashes(["code", checked, subject, code]);
 
-      return {
+      const handle: CodeHandle<TData> = {
         purpose: checked,
         async issue(subject, given) {
           const issue = issueOptions(given);
@@ -539,6 +559,12 @@ export function createTokens(options: TokensOptions): Tokens {
           return where === null ? 0 : revoke(useOptions(given).tx ?? db, where);
         },
         list: (subject) => list<TData>(checked, subject),
+      };
+      return {
+        ...handle,
+        consume: traced(telemetry, "groundwork.code.consume", handle.consume, {
+          result: outcome(checked),
+        }),
       };
     },
 

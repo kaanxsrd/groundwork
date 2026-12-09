@@ -1,5 +1,5 @@
 import { type SQL, sql } from "drizzle-orm";
-import { rowsOf, toNumber } from "../internal/db.ts";
+import { type GroundworkDatabase, rowsOf, toNumber } from "../internal/db.ts";
 import { parseDuration } from "../internal/duration.ts";
 import { GroundworkError, isGroundworkError } from "../internal/errors.ts";
 import { assertTableColumns } from "../internal/table.ts";
@@ -16,6 +16,9 @@ import type {
   Counters,
   CountersOptions,
   CounterWriteOptions,
+  QuotaOptions,
+  QuotaResult,
+  QuotaUsage,
 } from "./types.ts";
 
 const NAME = /^[A-Za-z0-9_.:/-]{1,128}$/;
@@ -137,6 +140,53 @@ export function createCounters(options: CountersOptions): Counters {
           ? sql`(${bucket}) + interval '1 hour' + ${keep}`
           : sql`((((${bucket}) at time zone ${timezone}::text) + ${length}) at time zone ${timezone}::text) + ${keep}`;
       };
+      /** When a bucket starting at `bucket` ends, in local time as for `expiresAt`. */
+      const endOf = (bucket: SQL): SQL => {
+        if (length === null) return sql`null::timestamptz`;
+        return period === "hour"
+          ? sql`(${bucket}) + interval '1 hour'`
+          : sql`(((${bucket}) at time zone ${timezone}::text) + ${length}) at time zone ${timezone}::text`;
+      };
+      const quotaOf = (used: number, limit: number, endsMs: unknown): QuotaUsage => ({
+        used,
+        limit,
+        remaining: Math.max(0, limit - used),
+        resetsAt: endsMs === null || endsMs === undefined ? null : new Date(toNumber(endsMs)),
+      });
+      const validLimit = (given: unknown): number => {
+        if (typeof given !== "object" || given === null) {
+          throw new GroundworkError("invalid_argument", "A quota needs { limit }.");
+        }
+        const { limit } = given as { limit?: unknown };
+        if (typeof limit !== "number" || !Number.isFinite(limit) || limit < 0) {
+          throw new GroundworkError(
+            "invalid_argument",
+            "limit must be a finite number, 0 or more.",
+          );
+        }
+        return limit;
+      };
+      /** The current bucket's total and when it ends, read in a statement of its own. */
+      async function current(
+        who: string,
+        target: GroundworkDatabase,
+      ): Promise<{ value: number; endsMs: unknown }> {
+        const [row] = rowsOf<{ value: unknown; ends_ms: unknown }>(
+          await target.execute(sql`
+            with input as materialized (select ${bucketOf(now())} as bucket)
+            select (
+                select c.value from ${table} c
+                where c.name = ${name}::text and c.subject = ${who}::text and c.bucket = input.bucket
+              ) as value,
+              (extract(epoch from ${endOf(sql`input.bucket`)}) * 1000)::float8 as ends_ms
+            from input`),
+        );
+        const value = row?.value;
+        return {
+          value: value === null || value === undefined ? 0 : toNumber(value),
+          endsMs: row?.ends_ms ?? null,
+        };
+      }
       const range = (input: CounterRange | undefined, required: boolean): SQL[] => {
         if (period === "all") return [];
         const conditions: SQL[] = [];
@@ -188,6 +238,45 @@ export function createCounters(options: CountersOptions): Counters {
               returning c.value`),
           );
           return row ? toNumber(row.value) : amount;
+        },
+
+        async consume(subject, quotaOptions: QuotaOptions): Promise<QuotaResult> {
+          const who = validSubject(subject);
+          const limit = validLimit(quotaOptions);
+          const amount = quotaOptions.amount ?? 1;
+          if (typeof amount !== "number" || !Number.isFinite(amount) || amount <= 0) {
+            throw new GroundworkError(
+              "invalid_argument",
+              "amount must be a finite number above 0.",
+            );
+          }
+          const target = quotaOptions.tx ?? db;
+          // Only a total that stays within the limit is written; a first use is checked too.
+          const [row] = rowsOf<{ value: unknown; ends_ms: unknown }>(
+            await target.execute(sql`
+              with input as materialized (select ${bucketOf(now())} as bucket, ${now()} as now)
+              insert into ${table} as c (name, subject, bucket, value, updated_at, expires_at)
+              select ${name}::text, ${who}::text, input.bucket, ${amount}::float8, input.now,
+                ${expiresAt(sql`input.bucket`)}
+              from input
+              where ${amount}::float8 <= ${limit}::float8
+              on conflict (name, subject, bucket) do update
+                set value = c.value + excluded.value, updated_at = excluded.updated_at,
+                  expires_at = excluded.expires_at
+                where c.value + excluded.value <= ${limit}::float8
+              returning c.value, (extract(epoch from ${endOf(sql`c.bucket`)}) * 1000)::float8 as ends_ms`),
+          );
+          if (row) return { allowed: true, ...quotaOf(toNumber(row.value), limit, row.ends_ms) };
+          // Denied: report the total as it is now, in a statement that sees the latest commits.
+          const standing = await current(who, target);
+          return { allowed: false, ...quotaOf(standing.value, limit, standing.endsMs) };
+        },
+
+        async usage(subject, usageOptions) {
+          const who = validSubject(subject);
+          const limit = validLimit(usageOptions);
+          const { value, endsMs } = await current(who, db);
+          return quotaOf(value, limit, endsMs);
         },
 
         async get(subject, getOptions = {}) {

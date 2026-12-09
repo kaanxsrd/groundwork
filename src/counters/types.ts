@@ -37,6 +37,31 @@ export interface CounterWriteOptions {
   readonly at?: Date | undefined;
 }
 
+export interface QuotaOptions {
+  /** The most the current bucket may hold, such as the subject's plan allows. 0 or more. */
+  readonly limit: number;
+  /** How much this use counts. Defaults to 1; must be more than 0. */
+  readonly amount?: number | undefined;
+  /** Count it inside this transaction: it only counts if the transaction commits. */
+  readonly tx?: GroundworkDatabase | undefined;
+}
+
+/** A subject's use of a quota in the current bucket. */
+export interface QuotaUsage {
+  /** The bucket's total: after this use when it was allowed, as it stands when it wasn't. */
+  readonly used: number;
+  readonly limit: number;
+  /** `limit - used`, never below 0. */
+  readonly remaining: number;
+  /** When the bucket ends and the count starts again. `null` for `period: "all"`. */
+  readonly resetsAt: Date | null;
+}
+
+export interface QuotaResult extends QuotaUsage {
+  /** Whether it was counted: `false` when it would have taken the total past `limit`. */
+  readonly allowed: boolean;
+}
+
 /** Buckets from the one `from` falls in to the one `to` falls in, both included. */
 export interface CounterRange {
   readonly from?: Date | undefined;
@@ -65,6 +90,15 @@ export interface Counter {
    * same statement that counts.
    */
   add(subject: string, amount?: number, options?: CounterWriteOptions): Promise<number>;
+  /**
+   * Adds `amount` to `subject`'s current bucket only if the total stays within `limit`, for a
+   * quota such as 100 generations a month on the free plan. Calls at the same moment never take
+   * the total past the limit. A denied call counts nothing. Give a use back with
+   * `add(subject, -amount)`, if the work it paid for failed.
+   */
+  consume(subject: string, options: QuotaOptions): Promise<QuotaResult>;
+  /** Where `subject` stands against `limit` in the current bucket, without counting anything. */
+  usage(subject: string, options: { readonly limit: number }): Promise<QuotaUsage>;
   /** The current bucket's total for `subject` (or the bucket `at` falls in). 0 if nothing was added. */
   get(subject: string, options?: { readonly at?: Date | undefined }): Promise<number>;
   /**

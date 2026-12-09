@@ -691,6 +691,12 @@ For tests: the time to use instead of the database's `now()`.
 
 > `readonly` **db**: [`GroundworkDatabase`](../groundwork.md#groundworkdatabase)
 
+##### opentelemetry?
+
+> `readonly` `optional` **opentelemetry?**: [`OpenTelemetryApi`](../groundwork.md#opentelemetryapi)
+
+Your `@opentelemetry/api` (`import * as otel from "@opentelemetry/api"`), to trace each use of a token or code. Defaults to no tracing.
+
 ##### previousSecrets?
 
 > `readonly` `optional` **previousSecrets?**: [`PreviousSecretsSource`](../groundwork.md#previoussecretssource)

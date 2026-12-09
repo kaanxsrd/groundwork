@@ -151,6 +151,10 @@ const gw = createGroundwork({ db, tables, secret, logger: pinoLogger(logger) });
 
 By default warnings and errors go to the console with a `[groundwork]` prefix. Log context never contains secrets, raw keys or raw subjects.
 
+## Tracing
+
+Pass `opentelemetry: otel` (your `import * as otel from "@opentelemetry/api"`) to record spans for jobs, rate limits, API keys, idempotency, locks and tokens in your app's traces. A job's run continues the trace of the request that enqueued it. See [Tracing with OpenTelemetry](tracing.md).
+
 ## The database
 
 groundwork only ever calls `db.execute(query)`, so `db` can be any Drizzle Postgres database or transaction, from any driver (`postgres`, `pg`, Neon, PGlite…). That also covers a database your app opens asynchronously, such as PGlite that migrates before first use, or a pool created on the first request. Pass an object that waits for it, and create `gw` once, at module scope:
