@@ -26,7 +26,10 @@ const GUIDES = "(guides)";
 
 /** The sidebar, in order. Each guide is docs/<name>.md, with its Lucide icon. */
 const SECTIONS = [
-  ["Get started", { quickstart: "Rocket", "core-concepts": "Layers", schema: "Table2" }],
+  [
+    "Get started",
+    { quickstart: "Rocket", "core-concepts": "Layers", schema: "Table2", cli: "SquareTerminal" },
+  ],
   [
     "Modules",
     {

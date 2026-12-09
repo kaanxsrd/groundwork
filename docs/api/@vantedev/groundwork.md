@@ -72,6 +72,8 @@ Messages never contain secrets, API keys or rate-limit subjects.
 
 > `optional` **cause?**: `unknown`
 
+The cause of the error.
+
 ###### Inherited from
 
 `Error.cause`
@@ -125,6 +127,8 @@ not capture any frames.
 #### Methods
 
 ##### captureStackTrace()
+
+###### Call Signature
 
 > `static` **captureStackTrace**(`targetObject`, `constructorOpt?`): `void`
 
@@ -189,6 +193,54 @@ a();
 ###### Inherited from
 
 `Error.captureStackTrace`
+
+###### Call Signature
+
+> `static` **captureStackTrace**(`targetObject`, `constructorOpt?`): `void`
+
+Create .stack property on a target object
+
+###### Parameters
+
+###### targetObject
+
+`object`
+
+###### constructorOpt?
+
+`Function`
+
+###### Returns
+
+`void`
+
+###### Inherited from
+
+`Error.captureStackTrace`
+
+##### isError()
+
+> `static` **isError**(`value`): `value is Error`
+
+Check if a value is an instance of Error
+
+###### Parameters
+
+###### value
+
+`unknown`
+
+The value to check
+
+###### Returns
+
+`value is Error`
+
+True if the value is an instance of Error, false otherwise
+
+###### Inherited from
+
+`Error.isError`
 
 ##### prepareStackTrace()
 
