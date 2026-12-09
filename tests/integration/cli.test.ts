@@ -116,6 +116,8 @@ describe("groundwork jobs", () => {
       '{"n":1}',
       "--delay",
       "1h",
+      "--concurrency-key",
+      "cli:1",
     );
     expect(enqueued.created).toBe(true);
 
@@ -133,7 +135,7 @@ describe("groundwork jobs", () => {
       "show",
       enqueued.id.slice(0, 8),
     );
-    expect(shown).toMatchObject({ id: enqueued.id, payload: { n: 1 } });
+    expect(shown).toMatchObject({ id: enqueued.id, payload: { n: 1 }, concurrencyKey: "cli:1" });
 
     expect((await json<{ done: boolean }[]>("jobs", "cancel", enqueued.id))[0]?.done).toBe(true);
     const cancelled = await json<{ status: string }>("jobs", "show", enqueued.id);

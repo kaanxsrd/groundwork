@@ -75,9 +75,22 @@ interface JobOptions {
   readonly priority?: number | undefined;
 }
 
+/**
+ * Jobs that share a concurrency key run one at a time, across every worker and every type: a
+ * string for the whole type, or a function of the payload. The function returning `null` or
+ * `undefined` runs that job without one. Needs the `concurrency_key` column added in 1.5.
+ *
+ * ```ts
+ * concurrencyKey: (payload) => `guild:${payload.guildId}`,
+ * ```
+ */
+export type ConcurrencyKey<TPayload> = string | ((payload: TPayload) => string | null | undefined);
+
 export interface JobDefinitionWithSchema<TSchema extends StandardSchemaV1> extends JobOptions {
   /** Any Standard Schema (zod, valibot, arktype…). Checked on enqueue and again before running. */
   readonly schema: TSchema;
+  /** Runs the jobs that share a key one at a time; see {@link ConcurrencyKey}. */
+  readonly concurrencyKey?: ConcurrencyKey<StandardSchemaV1.InferInput<TSchema>> | undefined;
   run(payload: StandardSchemaV1.InferOutput<TSchema>, context: JobContext): unknown;
   /** Called once when the last attempt fails, for example to mark a notification as failed. */
   onExhausted?(
@@ -91,6 +104,8 @@ export interface JobDefinition<TPayload> extends JobOptions {
   readonly schema?: undefined;
   /** Annotate `payload` to type `enqueue`: `run(payload: { orderId: string }) {…}`. */
   run(payload: TPayload, context: JobContext): unknown;
+  /** Runs the jobs that share a key one at a time; see {@link ConcurrencyKey}. */
+  readonly concurrencyKey?: ConcurrencyKey<TPayload> | undefined;
   onExhausted?(payload: TPayload, failure: JobFailure, context: JobContext): unknown;
 }
 
@@ -114,6 +129,11 @@ export interface EnqueueOptions {
   readonly replace?: boolean | undefined;
   /** Overrides the type's `maxAttempts`. */
   readonly maxAttempts?: number | undefined;
+  /**
+   * Overrides the type's `concurrencyKey`: of the jobs with this key, of any type, only one runs
+   * at a time. `null` runs this job without a key. Needs the column added in 1.5.
+   */
+  readonly concurrencyKey?: string | null | undefined;
 }
 
 export interface EnqueueResult {
@@ -244,6 +264,8 @@ export interface JobRecord {
   readonly lockedUntil: Date | null;
   readonly lockedBy: string | null;
   readonly dedupeKey: string | null;
+  /** `null` for a job without one, and for every job before the 1.5 migration. */
+  readonly concurrencyKey: string | null;
   readonly lastError: string | null;
   /** What the handler returned, as JSON. */
   readonly result: unknown;

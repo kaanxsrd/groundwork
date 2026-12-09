@@ -88,15 +88,29 @@ try {
   await db.transaction(async (tx) => {
     await greet.enqueue({ name: "node" }, { tx, dedupeKey: "greet:node" });
   });
+  let syncing = 0;
+  let mostSyncing = 0;
+  const sync = gw.jobs.define("smoke.sync", {
+    concurrencyKey: (payload) => `guild:${payload.guild}`,
+    async run() {
+      syncing += 1;
+      mostSyncing = Math.max(mostSyncing, syncing);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      syncing -= 1;
+    },
+  });
+  await sync.enqueueMany([{ payload: { guild: "1" } }, { payload: { guild: "1" } }]);
   const summary = await gw.jobs.runOnce();
-  assert.equal(summary.completed, 5, "the job and the four cleanup ticks");
+  assert.equal(summary.completed, 8, "the three jobs and the five cleanup ticks");
   assert.deepEqual(ran, ["node"]);
+  assert.equal(mostSyncing, 1, "jobs that share a concurrency key ran one at a time");
   const health = await gw.jobs.health();
   assert.ok(health.types.find((t) => t.type === "smoke.greet").lastSuccessAt instanceof Date);
   assert.deepEqual(health.schedules.map((s) => s.name).sort(), [
     "groundwork.bursts-cleanup",
     "groundwork.counters-prune",
     "groundwork.idempotency-cleanup",
+    "groundwork.locks-cleanup",
     "groundwork.rate-limit-cleanup",
   ]);
 
@@ -156,6 +170,15 @@ try {
   const joins = gw.bursts.detector({ name: "smoke.joins", threshold: 3, window: "1m" });
   const hits = await Promise.all(["a", "b", "c", "d"].map((member) => joins.hit("g1", member)));
   assert.equal(hits.filter((hit) => hit.trippedNow).length, 1);
+
+  // Locks: one holder at a time, released when the function returns.
+  const rebuilt = await gw.locks.run("smoke.rebuild", async ({ token }) => {
+    assert.equal(await gw.locks.acquire("smoke.rebuild"), null, "held while it runs");
+    return token;
+  });
+  assert.equal(rebuilt.acquired, true);
+  assert.equal((await gw.locks.get("smoke.rebuild")).token, rebuilt.value, "the fencing token");
+  assert.equal((await gw.locks.get("smoke.rebuild")).held, false);
 
   // Webhooks: delivered by Node's own fetch to a local server, which verifies them.
   const { createServer } = await import("node:http");

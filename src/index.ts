@@ -51,6 +51,8 @@ import type { Logger } from "./internal/logger.ts";
 import { hasTableColumns } from "./internal/table.ts";
 import { createJobs } from "./jobs/jobs.ts";
 import type { Jobs } from "./jobs/types.ts";
+import { createLocks } from "./locks/locks.ts";
+import type { Locks } from "./locks/types.ts";
 import { createRateLimiter } from "./rate-limit/limiter.ts";
 import type { OnError, RateLimiter, RateLimitStore } from "./rate-limit/types.ts";
 import type { ApiKeysTable } from "./schema/api-keys.ts";
@@ -59,6 +61,7 @@ import { BURST_COLUMNS, type BurstsTable } from "./schema/bursts.ts";
 import { COUNTER_COLUMNS, type CountersTable } from "./schema/counters.ts";
 import type { IdempotencyKeysTable } from "./schema/idempotency-keys.ts";
 import type { JobSchedulesTable, JobsTable } from "./schema/jobs.ts";
+import { LOCK_COLUMNS, type LocksTable } from "./schema/locks.ts";
 import type { RateLimitsTable } from "./schema/rate-limits.ts";
 import { SETTINGS_COLUMNS, type SettingsTable } from "./schema/settings.ts";
 import { settingsAuditEvent } from "./settings/audit.ts";
@@ -107,6 +110,8 @@ export interface GroundworkOptions<
     readonly counters?: CountersTable | object | undefined;
     readonly settings?: SettingsTable | object | undefined;
     readonly bursts?: BurstsTable | object | undefined;
+    /** Added in 1.5, the same way. */
+    readonly locks?: LocksTable | object | undefined;
   };
   /**
    * At least 32 bytes. Changing it invalidates every API key and resets every rate limit. Reusing
@@ -207,6 +212,11 @@ export interface GroundworkOptions<
          * `true`.
          */
         readonly burstsCleanup?: boolean | undefined;
+        /**
+         * Schedules `gw.locks.cleanup()` every hour when the locks table is set up. Defaults to
+         * `true`.
+         */
+        readonly locksCleanup?: boolean | undefined;
       }
     | undefined;
   /**
@@ -257,6 +267,11 @@ export interface Groundwork<
   readonly settings: Settings;
   /** Burst detection, such as raids: trips when enough members hit a scope within a window. */
   readonly bursts: Bursts;
+  /**
+   * Distributed locks: one holder per name across every process, with a lease that frees the
+   * lock when its holder crashes.
+   */
+  readonly locks: Locks;
   /** Signed outbound webhooks, queued as jobs and retried with backoff. Needs `webhooks` options. */
   readonly webhooks: Webhooks;
 }
@@ -301,7 +316,7 @@ export function createGroundwork<
     );
 
   /**
-   * A table added in 1.2. An app's `import * as tables` may export something of its own under the
+   * A table added in 1.2 or later. An app's `import * as tables` may export something of its own under the
    * same name, which must not break anything until the module is used.
    */
   function addedTable<T>(
@@ -453,6 +468,12 @@ export function createGroundwork<
         deleted: await detectors.cleanup(),
       }));
     }
+    if (config.locksCleanup !== false && hasTableColumns(tables.locks, LOCK_COLUMNS)) {
+      const held = getLocks();
+      created.schedule("groundwork.locks-cleanup", { every: "1h" }, async () => ({
+        deleted: await held.cleanup(),
+      }));
+    }
     if (options.webhooks !== undefined) {
       webhooks = createWebhooks({ ...options.webhooks, jobs: created, clock, logger });
     }
@@ -480,6 +501,14 @@ export function createGroundwork<
     const table = addedTable<BurstsTable>(tables.bursts, BURST_COLUMNS, "bursts", "bursts");
     bursts = createBursts({ db, table, clock });
     return bursts;
+  }
+
+  let locks: Locks | undefined;
+  function getLocks(): Locks {
+    if (locks) return locks;
+    const table = addedTable<LocksTable>(tables.locks, LOCK_COLUMNS, "locks", "locks");
+    locks = createLocks({ db, table, clock, logger });
+    return locks;
   }
 
   let settings: Settings | undefined;
@@ -577,6 +606,9 @@ export function createGroundwork<
     },
     get bursts() {
       return getBursts();
+    },
+    get locks() {
+      return getLocks();
     },
     get webhooks() {
       return getWebhooks();

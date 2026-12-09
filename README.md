@@ -73,7 +73,7 @@ Keys that secret scanners recognise, stored as HMACs. Rotation with a grace peri
     <td width="50%" valign="top">
 
 **[Background jobs](docs/jobs.md)**<br>
-Typed jobs enqueued in your transaction, one at a time or a thousand in one statement, and claimed in batches. Leases bring back a crashed worker's jobs, retries back off with jitter, a dedupe key can debounce, and schedules (every few minutes, or cron slots in a time zone) are claimed once per tick.
+Typed jobs enqueued in your transaction, one at a time or a thousand in one statement, and claimed in batches. Leases bring back a crashed worker's jobs, retries back off with jitter, a dedupe key can debounce, a concurrency key runs one job at a time per guild or account, and schedules (every few minutes, or cron slots in a time zone) are claimed once per tick.
 
 </td>
   </tr>
@@ -137,7 +137,7 @@ npx drizzle-kit generate
 npx drizzle-kit migrate
 ```
 
-Export only the tables you use. `counters`, `settings` and `bursts` come from the same call when you add [counters](docs/counters.md), [settings](docs/settings.md) or [burst detection](docs/bursts.md). If your schema already has an export with one of those names, rename groundwork's (`const { settings: gwSettings } = groundworkTables()`) and pass `tables: { ...tables, settings: gwSettings }`.
+Export only the tables you use. `counters`, `settings`, `bursts` and `locks` come from the same call when you add [counters](docs/counters.md), [settings](docs/settings.md), [burst detection](docs/bursts.md) or [locks](docs/locks.md). If your schema already has an export with one of those names, rename groundwork's (`const { settings: gwSettings } = groundworkTables()`) and pass `tables: { ...tables, settings: gwSettings }`.
 
 **2. Create one instance** with your own names. Audit actions, API-key scopes and job payloads are typed from here on.
 
@@ -273,7 +273,16 @@ gw.jobs.schedule("reports.nightly", { every: "1d" }, () => buildReports());
 await gw.jobs.work({ concurrency: 4, signal }); // or runOnce() from a cron route
 ```
 
-`enqueueMany` enqueues up to 1,000 jobs in one statement. With `replace: true`, a `dedupeKey` debounces instead: each call pushes the pending job back with the latest payload. With `jobs: { notify: true }`, enqueueing wakes idle workers through Postgres `LISTEN`/`NOTIFY`, so a new job starts within milliseconds and a worker needs no busy polling. [Docs](docs/jobs.md)
+`enqueueMany` enqueues up to 1,000 jobs in one statement. With `replace: true`, a `dedupeKey` debounces instead: each call pushes the pending job back with the latest payload. Jobs that share a `concurrencyKey`, such as `` `guild:${guildId}` ``, run one at a time across every worker. With `jobs: { notify: true }`, enqueueing wakes idle workers through Postgres `LISTEN`/`NOTIFY`, so a new job starts within milliseconds and a worker needs no busy polling. [Docs](docs/jobs.md)
+
+### Distributed locks
+
+```ts
+const outcome = await gw.locks.run("reports.rebuild", ({ signal }) => rebuildReports({ signal }));
+if (!outcome.acquired) return Response.json({ running: true }, { status: 409 });
+```
+
+One holder per name across every process. `run()` renews the lease while the function runs and aborts its `signal` if the lock is lost; a crashed holder's lock frees itself when its lease ends. Each acquisition gets a higher fencing token, for writes that must never come from a holder that lost the lock. [Docs](docs/locks.md)
 
 ### Idempotency keys
 
@@ -336,11 +345,12 @@ The guides are also at **[groundwork.vante.app](https://groundwork.vante.app)**,
 | [Rate limiting](docs/rate-limiting.md) | Algorithms, headers, failure modes, Redis |
 | [Audit log](docs/audit.md) | Recording in transactions, diffs, redaction, querying, retention |
 | [API keys](docs/api-keys.md) | Key format, scopes, verification, rotation, allowlists, per-key limits |
-| [Background jobs](docs/jobs.md) | Workers, leases, retries, schedules, health |
+| [Background jobs](docs/jobs.md) | Workers, leases, retries, one at a time per key, schedules, health |
 | [Idempotency keys](docs/idempotency.md) | What's stored, status codes, crashes, `run()` |
 | [Counters](docs/counters.md) | Totals per subject in time buckets, charts and leaderboards |
 | [Settings](docs/settings.md) | Per-scope settings over defaults, patches, versions, audit |
 | [Burst detection](docs/bursts.md) | Raids and other bursts of different members, one alert per trip |
+| [Distributed locks](docs/locks.md) | One holder per name across processes, leases, fencing tokens |
 | [Webhooks](docs/webhooks.md) | Signed outbound webhooks, retries, failures, SSRF, receiving |
 | [Next.js helpers](docs/next.md) | Route wrappers, the jobs cron route, client IPs |
 | [HTTP helpers](docs/http.md) | The same wrappers for `Bun.serve`, Deno, Hono and tRPC |

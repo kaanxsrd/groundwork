@@ -6,11 +6,12 @@
 - [Rate limiting](rate-limiting.md): fixed windows, token buckets, headers, failure modes, Redis.
 - [Audit log](audit.md): recording in transactions, diffs, redaction, querying, retention, tamper resistance.
 - [API keys](api-keys.md): key format, scopes, verification, rotation, allowlists, per-key limits, migration from vante.app.
-- [Background jobs](jobs.md): defining and enqueueing jobs, workers, leases, retries, schedules, health.
+- [Background jobs](jobs.md): defining and enqueueing jobs, workers, leases, retries, one job at a time per key, schedules, health.
 - [Idempotency keys](idempotency.md): safe retries for HTTP handlers, webhooks and anything else, with stored responses.
 - [Counters and leaderboards](counters.md): numbers per subject in hour, day, week or month buckets in a time zone, with series for charts and top-N leaderboards.
 - [Settings](settings.md): settings per guild, user or team over defaults, checked against a schema, changed by merging patches, every change audited.
 - [Burst detection](bursts.md): trips when enough different members hit a scope within a window, such as a raid, with exactly one alert per trip.
+- [Distributed locks](locks.md): one holder per name across every process, with leases that free a crashed holder's locks and fencing tokens for safe writes.
 - [Webhooks](webhooks.md): signed outbound webhooks the Standard Webhooks way, queued in your transaction and retried for a day, with `verifyWebhook` for receivers.
 - [Next.js route helpers](next.md): `withApiKey`, `withRateLimit`, `withIdempotency`, a cron route for jobs, and the client's IP.
 - [HTTP helpers for any server](http.md): the same wrappers for `Bun.serve`, Deno, Hono and tRPC.

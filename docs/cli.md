@@ -199,7 +199,7 @@ groundwork schedules                              # when each runs next, and how
 groundwork schedules trigger reports.nightly      # due now: the next worker to poll runs it
 ```
 
-`retry` runs a failed or cancelled job again from attempt 1, and `--failed` retries every failed job (of `--type`, if given). `enqueue` is for trying a job out: the payload isn't checked against the job's schema, since the CLI doesn't have your code. `prune` deletes finished jobs, the only way groundwork removes them. `trigger` moves a schedule's next run to now, so any running worker runs it once and it carries on as before.
+`retry` runs a failed or cancelled job again from attempt 1, and `--failed` retries every failed job (of `--type`, if given). `enqueue` is for trying a job out: the payload isn't checked against the job's schema, and the type's `concurrencyKey` isn't applied, since the CLI doesn't have your code; pass `--concurrency-key` to give the job one. `prune` deletes finished jobs, the only way groundwork removes them. `trigger` moves a schedule's next run to now, so any running worker runs it once and it carries on as before.
 
 ## Audit log
 

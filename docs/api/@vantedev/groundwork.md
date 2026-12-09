@@ -421,6 +421,13 @@ Counters per subject in time buckets, with series and leaderboards.
 
 > `readonly` **jobs**: [`Jobs`](groundwork/jobs/README.md#jobs)
 
+##### locks
+
+> `readonly` **locks**: [`Locks`](groundwork/locks.md#locks)
+
+Distributed locks: one holder per name across every process, with a lease that frees the
+lock when its holder crashes.
+
 ##### rateLimit
 
 > `readonly` **rateLimit**: [`RateLimiter`](groundwork/rate-limit.md#ratelimiter)
@@ -646,6 +653,13 @@ Defaults to `true`.
 
 How long a claimed job is reserved; workers renew it while the job runs. Defaults to `"1m"`.
 
+###### locksCleanup?
+
+> `readonly` `optional` **locksCleanup?**: `boolean`
+
+Schedules `gw.locks.cleanup()` every hour when the locks table is set up. Defaults to
+`true`.
+
 ###### notify?
 
 > `readonly` `optional` **notify?**: `boolean`
@@ -784,6 +798,12 @@ Modules whose table is missing throw when you first use them.
 ###### jobSchedules?
 
 > `readonly` `optional` **jobSchedules?**: [`JobSchedulesTable`](groundwork/schema.md#jobschedulestable)
+
+###### locks?
+
+> `readonly` `optional` **locks?**: `object` \| [`LocksTable`](groundwork/schema.md#lockstable)
+
+Added in 1.5, the same way.
 
 ###### rateLimits?
 

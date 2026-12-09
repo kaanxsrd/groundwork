@@ -141,6 +141,10 @@ Every groundwork table. Each module's table is added here as the module lands.
 
 > `readonly` **jobSchedules**: [`JobSchedulesTable`](#jobschedulestable)\<`TSchema`\>
 
+##### locks
+
+> `readonly` **locks**: [`LocksTable`](#lockstable)\<`TSchema`\>
+
 ##### rateLimits
 
 > `readonly` **rateLimits**: [`RateLimitsTable`](#ratelimitstable)\<`TSchema`\>
@@ -180,6 +184,20 @@ The idempotency-key table, as returned by `groundworkTables()`.
 ### JobsTable
 
 > **JobsTable**\<`TSchema`\> = `ReturnType`\<*typeof* `buildJobsTable`\>
+
+#### Type Parameters
+
+##### TSchema
+
+`TSchema` *extends* `string` \| `undefined` = `string` \| `undefined`
+
+***
+
+### LocksTable
+
+> **LocksTable**\<`TSchema`\> = `ReturnType`\<*typeof* `buildLocksTable`\>
+
+The locks table, as returned by `groundworkTables()`.
 
 #### Type Parameters
 

@@ -75,6 +75,10 @@
       "types": "./dist/bursts/index.d.ts",
       "default": "./dist/bursts/index.js"
     },
+    "./locks": {
+      "types": "./dist/locks/index.d.ts",
+      "default": "./dist/locks/index.js"
+    },
     "./webhooks": {
       "types": "./dist/webhooks/index.d.ts",
       "default": "./dist/webhooks/index.js"

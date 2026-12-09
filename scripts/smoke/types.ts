@@ -23,6 +23,7 @@ import {
   type RunSummary,
   type StandardSchemaV1,
 } from "@vantedev/groundwork/jobs";
+import { createLocks, type Lock, type Locks } from "@vantedev/groundwork/locks";
 import { createRouteHelpers, getClientIp, jobsRoute } from "@vantedev/groundwork/next";
 import {
   createRateLimiter,
@@ -273,6 +274,17 @@ const annotated = jobs.define("user.welcome", {
 });
 // @ts-expect-error userId must be a number
 annotated.enqueue({ userId: "x" });
+// A concurrency key from the payload as it's enqueued, before the schema adds `copies`.
+jobs.define("orders.sync", {
+  schema: orderSchema,
+  concurrencyKey: (payload) => `order:${payload.orderId}`,
+  run() {},
+});
+// @ts-expect-error the schema's input has no copies
+jobs.define("orders.bad", { schema: orderSchema, concurrencyKey: (p) => `${p.copies}`, run() {} });
+annotated.enqueue({ userId: 1 }, { concurrencyKey: null });
+// @ts-expect-error a concurrency key is a string
+annotated.enqueue({ userId: 1 }, { concurrencyKey: 1 });
 jobs.schedule("reports.nightly", { every: "1d" }, ({ scheduledAt }) => scheduledAt.toISOString());
 const worked: Promise<RunSummary> = jobs.work({
   concurrency: 4,
@@ -388,6 +400,16 @@ const raid: Promise<BurstHit> = joins.hit("guild", "member");
 // @ts-expect-error a hit takes no transaction
 joins.hit("guild", "member", { tx: jsDb });
 
+// Locks: run() hands back the value only when it ran, and who held the lock when it didn't.
+const { locks: locksTable } = groundworkTables();
+const locks = createLocks({ db: jsDb, table: locksTable });
+const rebuilt: Promise<number | string | null> = locks
+  .run("reports.rebuild", ({ token, signal }) => (signal.aborted ? 0 : token), { wait: "5s" })
+  .then((outcome) => (outcome.acquired ? outcome.value : (outcome.holder?.owner ?? null)));
+const held: Promise<Lock | null> = locks.acquire("reports.rebuild", { ttl: "1m" });
+// @ts-expect-error ttl is a Duration such as "30s"
+locks.acquire("reports.rebuild", { ttl: 30 });
+
 const webhooks = createWebhooks({
   jobs,
   resolve: async (id) => ({ url: `https://x.test/${id}`, secret: generateWebhookSecret() }),
@@ -407,8 +429,12 @@ const everything = createGroundwork({
   secret,
   webhooks: { resolve: () => null },
 });
-const fromGw: [Counters, Settings] = [everything.counters, everything.settings];
+const fromGw: [Counters, Settings, Locks] = [
+  everything.counters,
+  everything.settings,
+  everything.locks,
+];
 
 void [window, noUnit, code, opsName, result, retry, recorded, page, verified, worked, maybeSubject];
-void [dayTotal, board, prefix, locale, raid, sent, hook, fromGw];
+void [dayTotal, board, prefix, locale, raid, sent, hook, fromGw, rebuilt, held];
 void [ran, asDate, handled, config, typedParams, cron, ip, batch];

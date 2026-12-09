@@ -1,6 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { hostname } from "node:os";
 import { type SQL, sql } from "drizzle-orm";
+import { getTableConfig } from "drizzle-orm/pg-core";
 import { toJsonValue } from "../audit/json.ts";
 import type { Clock } from "../internal/clock.ts";
 import {
@@ -30,6 +31,7 @@ import { type CronSchedule, longestGapMs, parseCron } from "./cron.ts";
 import { notifyChannel, startListening } from "./listen.ts";
 import type {
   CancelOptions,
+  ConcurrencyKey,
   CronScheduleOptions,
   EnqueueManyItem,
   EnqueueManyOptions,
@@ -104,6 +106,10 @@ const MAX_BACKOFF_STEPS = 100;
 const MAX_ATTEMPTS = 2_147_483_646;
 /** Postgres's largest `integer`. */
 const MAX_INT = 2_147_483_647;
+/** Claim rounds per call at most, when jobs were left out for sharing a concurrency key. */
+const CLAIM_ROUNDS = 4;
+/** How often to look for the 1.5 `concurrency_key` column again while the table doesn't have it. */
+const KEY_COLUMN_RECHECK_MS = 60_000;
 /** A schedule's tick may run this early at most (and never more than a tenth of `every`). */
 const SCHEDULE_EARLY_MAX_MS = 5_000;
 /** `work()`'s default poll while it listens for notifications: only a safety net then. */
@@ -123,6 +129,7 @@ interface Handler {
   readonly backoffDelaysMs: readonly number[] | null;
   readonly timeoutMs: number | null;
   readonly priority: number;
+  readonly concurrencyKey: ConcurrencyKey<unknown> | undefined;
   /** Set for schedule jobs: the schedule's name. */
   readonly schedule: string | undefined;
 }
@@ -176,6 +183,8 @@ interface StoredJob {
   updated_at: number;
   /** Only in records read by get() and list(). */
   progress?: unknown;
+  /** Only in records read by get() and list(). */
+  concurrency_key?: string | null;
 }
 
 /**
@@ -193,9 +202,10 @@ const RECORD = sql.raw(`jsonb_build_object(
 )::text`);
 
 /**
- * RECORD plus the latest run's progress, for get() and list(). Read through to_jsonb(j), which
- * gives null for a column the table doesn't have yet, so these keep working before the migration
- * that adds progress is applied. Progress from an earlier claim (a previous attempt) is left out.
+ * RECORD plus the latest run's progress and the concurrency key, for get() and list(). Read
+ * through to_jsonb(j), which gives null for a column the table doesn't have yet, so these keep
+ * working before the migrations that add them are applied. Progress from an earlier claim (a
+ * previous attempt) is left out.
  */
 const RECORD_WITH_PROGRESS = sql.raw(`(jsonb_build_object(
   'id', j.id::text, 'type', j.type, 'payload', j.payload, 'status', j.status, 'priority', j.priority,
@@ -204,7 +214,8 @@ const RECORD_WITH_PROGRESS = sql.raw(`(jsonb_build_object(
   'last_error', j.last_error, 'result', j.result, 'created_at', ${ms("j.created_at")},
   'started_at', ${ms("j.started_at")}, 'completed_at', ${ms("j.completed_at")}, 'updated_at', ${ms("j.updated_at")},
   'progress', case when to_jsonb(j) #>> '{progress,claim}' = j.claims::text
-    then to_jsonb(j) #> '{progress,value}' end
+    then to_jsonb(j) #> '{progress,value}' end,
+  'concurrency_key', to_jsonb(j) ->> 'concurrency_key'
 ))::text`);
 
 const toDate = (value: number | null) => (value === null ? null : new Date(value));
@@ -231,6 +242,7 @@ function toRecord(row: StoredJob): JobRecord {
     lockedUntil: toDate(row.locked_until),
     lockedBy: row.locked_by,
     dedupeKey: row.dedupe_key,
+    concurrencyKey: row.concurrency_key ?? null,
     lastError: row.last_error,
     result: row.result,
     progress: row.progress ?? null,
@@ -239,6 +251,18 @@ function toRecord(row: StoredJob): JobRecord {
     completedAt: toDate(row.completed_at),
     updatedAt: new Date(row.updated_at),
   };
+}
+
+/** A dedupe or concurrency key. Not cleaned like free text: two different keys must never become one. */
+const isKey = (value: unknown): value is string =>
+  typeof value === "string" && value !== "" && value.length <= 500 && isStorable(value);
+
+const KEY_RULE =
+  "a non-empty string of at most 500 characters, without \\u0000 or a lone surrogate";
+
+function validKey(value: unknown, label: string): string {
+  if (!isKey(value)) throw new GroundworkError("invalid_argument", `${label} must be ${KEY_RULE}.`);
+  return value;
 }
 
 function validateName(value: unknown, label: string): string {
@@ -377,6 +401,17 @@ export function createJobs(options: JobsOptions): Jobs {
         `The schema of job type "${type}" isn't a Standard Schema (zod, valibot, arktype…).`,
       );
     }
+    const concurrencyKey = definition.concurrencyKey;
+    if (
+      concurrencyKey !== undefined &&
+      typeof concurrencyKey !== "function" &&
+      !isKey(concurrencyKey)
+    ) {
+      throw new GroundworkError(
+        "invalid_config",
+        `concurrencyKey of "${type}" must be a function of the payload, or ${KEY_RULE}.`,
+      );
+    }
     if (definition.onExhausted !== undefined && typeof definition.onExhausted !== "function") {
       throw new GroundworkError(
         "invalid_config",
@@ -416,6 +451,7 @@ export function createJobs(options: JobsOptions): Jobs {
       schema,
       run: definition.run as Handler["run"],
       onExhausted: definition.onExhausted as Handler["onExhausted"],
+      concurrencyKey: concurrencyKey as Handler["concurrencyKey"],
       maxAttempts:
         definition.maxAttempts === undefined
           ? defaults.maxAttempts
@@ -464,6 +500,7 @@ export function createJobs(options: JobsOptions): Jobs {
     readonly priority: number;
     readonly maxAttempts: number;
     readonly dedupeKey: string | null;
+    readonly concurrencyKey: string | null;
     readonly runAt: Date | null;
     readonly delayMs: number | null;
   }
@@ -483,20 +520,11 @@ export function createJobs(options: JobsOptions): Jobs {
       enqueueOptions.maxAttempts === undefined
         ? handler.maxAttempts
         : attemptsLimit(enqueueOptions.maxAttempts, "maxAttempts", "invalid_argument");
-    const dedupeKey = enqueueOptions.dedupeKey ?? null;
-    if (
-      dedupeKey !== null &&
-      (typeof dedupeKey !== "string" ||
-        dedupeKey === "" ||
-        dedupeKey.length > 500 ||
-        !isStorable(dedupeKey))
-    ) {
-      // Not cleaned like free text: two different keys must never become the same one.
-      throw new GroundworkError(
-        "invalid_argument",
-        "dedupeKey must be a non-empty string of at most 500 characters, without \\u0000 or a lone surrogate.",
-      );
-    }
+    const dedupeKey =
+      enqueueOptions.dedupeKey === undefined || enqueueOptions.dedupeKey === null
+        ? null
+        : validKey(enqueueOptions.dedupeKey, "dedupeKey");
+    const concurrencyKey = concurrencyKeyFor(handler, payload, enqueueOptions.concurrencyKey);
     if (enqueueOptions.runAt !== undefined && enqueueOptions.delay !== undefined) {
       throw new GroundworkError("invalid_argument", "Pass runAt or delay, not both.");
     }
@@ -510,7 +538,70 @@ export function createJobs(options: JobsOptions): Jobs {
     } else if (enqueueOptions.delay !== undefined) {
       delayMs = parseDuration(enqueueOptions.delay, { label: "delay" });
     }
-    return { json, priority, maxAttempts, dedupeKey, runAt, delayMs };
+    return { json, priority, maxAttempts, dedupeKey, concurrencyKey, runAt, delayMs };
+  }
+
+  /** The enqueue option, else the type's key: as it is, or from the (checked) payload. */
+  function concurrencyKeyFor(handler: Handler, payload: unknown, given: unknown): string | null {
+    if (given === null) return null;
+    if (given !== undefined) return validKey(given, "concurrencyKey");
+    const source = handler.concurrencyKey;
+    if (source === undefined || typeof source === "string") return source ?? null;
+    const derived = source(payload);
+    return derived === null || derived === undefined
+      ? null
+      : validKey(derived, `The concurrencyKey of "${handler.type}"`);
+  }
+
+  /** `, concurrency_key` for an insert's column list, when a job has a key. */
+  const keyColumn = (key: string | null): SQL => (key === null ? sql`` : sql`, concurrency_key`);
+  const keyValue = (key: string | null): SQL => (key === null ? sql`` : sql`, ${key}::text`);
+
+  /**
+   * Runs a statement that writes `concurrency_key` when `uses` is true. Without the column, the
+   * app hasn't applied the 1.5 migration: the error says so, instead of "column does not exist".
+   */
+  async function withKeyColumn<T>(uses: boolean, run: () => PromiseLike<T>): Promise<T> {
+    try {
+      return await run();
+    } catch (error) {
+      if (!uses || pgCode(error) !== "42703") throw error;
+      throw new GroundworkError(
+        "invalid_config",
+        `The jobs table has no concurrency_key column yet (${pgMessage(error)}). Generate a migration with drizzle-kit and apply it: 1.5.0 added "concurrency_key".`,
+        { cause: error },
+      );
+    }
+  }
+
+  /** The jobs table, quoted for `to_regclass`. */
+  const tableRef = (() => {
+    const { name, schema } = getTableConfig(table);
+    const quote = (identifier: string) => `"${identifier.replaceAll('"', '""')}"`;
+    return schema === undefined ? quote(name) : `${quote(schema)}.${quote(name)}`;
+  })();
+  let keyColumnSeen = false;
+  let keyColumnCheckedAt = Number.NEGATIVE_INFINITY;
+
+  /**
+   * Whether the jobs table has `concurrency_key`, added in 1.5. Until it has, this looks again at
+   * most once a minute, so workers pick up a migration applied while they run. A missing column
+   * isn't an error here, so it's safe inside a caller's transaction.
+   */
+  async function hasKeyColumn(target: GroundworkDatabase = db): Promise<boolean> {
+    if (keyColumnSeen) return true;
+    if (performance.now() - keyColumnCheckedAt < KEY_COLUMN_RECHECK_MS) return false;
+    const [row] = rowsOf<{ present: unknown }>(
+      await target.execute(sql`
+        select exists (
+          select 1 from pg_attribute
+          where attrelid = to_regclass(${tableRef}::text) and attname = 'concurrency_key'
+            and not attisdropped
+        ) as present`),
+    );
+    keyColumnCheckedAt = performance.now();
+    keyColumnSeen = row?.present === true || row?.present === "t";
+    return keyColumnSeen;
   }
 
   async function enqueue(
@@ -523,7 +614,7 @@ export function createJobs(options: JobsOptions): Jobs {
       throw new GroundworkError("invalid_argument", "replace must be true or false.");
     }
     const prepared = await prepare(handler, payload, enqueueOptions);
-    const { json, priority, maxAttempts, dedupeKey, ...when } = prepared;
+    const { json, priority, maxAttempts, dedupeKey, concurrencyKey, ...when } = prepared;
     const runAt: SQL =
       when.runAt !== null
         ? sql`${when.runAt.toISOString()}::timestamptz`
@@ -543,12 +634,13 @@ export function createJobs(options: JobsOptions): Jobs {
     }
     for (let round = 0; round < 3; round++) {
       const rows = rowsOf<{ id: string; created: boolean }>(
-        await target.execute(sql`
+        await withKeyColumn(concurrencyKey !== null, () =>
+          target.execute(sql`
           with input as materialized (select ${now()} as now),
           inserted as (
-            insert into ${table} as j (type, payload, priority, max_attempts, run_at, dedupe_key, created_at, updated_at)
+            insert into ${table} as j (type, payload, priority, max_attempts, run_at, dedupe_key${keyColumn(concurrencyKey)}, created_at, updated_at)
             select ${handler.type}::text, ${jsonbParam(JSON.stringify(json))}, ${priority}::int, ${maxAttempts}::int,
-              ${runAt}, ${dedupeKey}::text, input.now, input.now
+              ${runAt}, ${dedupeKey}::text${keyValue(concurrencyKey)}, input.now, input.now
             from input
             on conflict (type, dedupe_key) where dedupe_key is not null and status in ('pending', 'running') do nothing
             returning j.id::text as id${notifying(sql`j.type`)}
@@ -559,6 +651,7 @@ export function createJobs(options: JobsOptions): Jobs {
           where ${dedupeKey}::text is not null and j.type = ${handler.type}::text and j.dedupe_key = ${dedupeKey}::text
             and j.status in ('pending', 'running') and not exists (select 1 from inserted)
           limit 1`),
+        ),
       );
       const row = rows[0];
       if (row) return { id: row.id, created: row.created === true };
@@ -599,13 +692,22 @@ export function createJobs(options: JobsOptions): Jobs {
   ): Promise<EnqueueResult> {
     const payload = jsonbParam(JSON.stringify(job.json));
     const mine = sql`j.type = ${handler.type}::text and j.dedupe_key = ${dedupeKey}::text`;
+    const key = job.concurrencyKey;
+    // The replaced job takes this call's key, or loses the one it had.
+    const setKey =
+      key !== null
+        ? sql`, concurrency_key = ${key}::text`
+        : (await hasKeyColumn(target))
+          ? sql`, concurrency_key = null`
+          : sql``;
     for (let attempt = 0; attempt < 5; attempt++) {
       const [row] = rowsOf<{ id: string; created: boolean }>(
-        await target.execute(sql`
+        await withKeyColumn(key !== null, () =>
+          target.execute(sql`
           with input as materialized (select ${now()} as now, ${current()} as current),
           replaced as (
             update ${table} as j set payload = ${payload}, run_at = ${runAt},
-              priority = ${job.priority}::int,
+              priority = ${job.priority}::int${setKey},
               -- The new payload's tries start from 0. Claims fence workers, so they stay.
               attempts = 0, max_attempts = ${job.maxAttempts}::int, last_error = null,
               status = 'pending', locked_by = null, locked_until = null, updated_at = input.now
@@ -615,9 +717,9 @@ export function createJobs(options: JobsOptions): Jobs {
             returning j.id::text as id${notifying(sql`j.type`)}
           ),
           inserted as (
-            insert into ${table} as j (type, payload, priority, max_attempts, run_at, dedupe_key, created_at, updated_at)
+            insert into ${table} as j (type, payload, priority, max_attempts, run_at, dedupe_key${keyColumn(key)}, created_at, updated_at)
             select ${handler.type}::text, ${payload}, ${job.priority}::int, ${job.maxAttempts}::int,
-              ${runAt}, ${dedupeKey}::text, input.now, input.now
+              ${runAt}, ${dedupeKey}::text${keyValue(key)}, input.now, input.now
             from input
             where not exists (select 1 from replaced)
             on conflict (type, dedupe_key) where dedupe_key is not null and status in ('pending', 'running') do nothing
@@ -626,6 +728,7 @@ export function createJobs(options: JobsOptions): Jobs {
           select id, false as created from replaced
           union all
           select id, true from inserted`),
+        ),
       );
       if (row) return { id: row.id, created: row.created === true };
       // A live running job holds the key. It keeps running without it, and the loop enqueues
@@ -715,18 +818,22 @@ export function createJobs(options: JobsOptions): Jobs {
       run_at: job.runAt?.toISOString() ?? null,
       delay_ms: job.delayMs,
       dedupe_key: job.dedupeKey,
+      concurrency_key: job.concurrencyKey,
     }));
+    // Only a call with a key needs the 1.5 column.
+    const keyed = records.some((record) => record.concurrency_key !== null);
 
     const target = manyOptions.tx ?? db;
     type Batch = typeof records;
     const insertBatch = async (batch: Batch) =>
       rowsOf<{ kind: "inserted" | "existing"; id: string; dedupe_key: string | null }>(
-        await target.execute(sql`
+        await withKeyColumn(keyed, () =>
+          target.execute(sql`
         with input as materialized (select ${now()} as now),
         items as (
           select * from jsonb_to_recordset(${jsonbParam(JSON.stringify(batch))}) as t(
             i int, id uuid, payload text, priority int, max_attempts int, run_at timestamptz,
-            delay_ms float8, dedupe_key text)
+            delay_ms float8, dedupe_key text${keyed ? sql`, concurrency_key text` : sql``})
         ),
         firsts as (
           select * from items where dedupe_key is null
@@ -735,10 +842,10 @@ export function createJobs(options: JobsOptions): Jobs {
             order by dedupe_key, i)
         ),
         inserted as (
-          insert into ${table} as j (id, type, payload, priority, max_attempts, run_at, dedupe_key, created_at, updated_at)
+          insert into ${table} as j (id, type, payload, priority, max_attempts, run_at, dedupe_key${keyed ? sql`, concurrency_key` : sql``}, created_at, updated_at)
           select f.id, ${handler.type}::text, f.payload::jsonb, f.priority, f.max_attempts,
             coalesce(f.run_at, input.now + coalesce(f.delay_ms, 0) * interval '1 millisecond'),
-            f.dedupe_key, input.now, input.now
+            f.dedupe_key${keyed ? sql`, f.concurrency_key` : sql``}, input.now, input.now
           from firsts as f, input
           -- In key order, so concurrent calls that share keys wait for each other's keys in the
           -- same order and can't deadlock. Ids were made in the app, so results keep the caller's.
@@ -754,6 +861,7 @@ export function createJobs(options: JobsOptions): Jobs {
         where j.type = ${handler.type}::text and j.status in ('pending', 'running')
           and j.dedupe_key in (select dedupe_key from items where dedupe_key is not null)
           and j.dedupe_key not in (select dedupe_key from inserted where dedupe_key is not null)`),
+        ),
       );
 
     const inserted = new Set<string>();
@@ -1004,32 +1112,89 @@ export function createJobs(options: JobsOptions): Jobs {
 
   // ── Running jobs ───────────────────────────────────────────────────────────
 
+  /**
+   * Claims up to `limit` due jobs, in priority order. Of the due jobs that share a concurrency
+   * key, only the first is claimed, and none while a job with the key is running. Jobs left out
+   * that way don't use up `limit`: another round claims in their place, past the keys now running.
+   */
   async function claim(limit: number): Promise<StoredJob[]> {
     const types = [...handlers.keys()];
     if (types.length === 0 || limit < 1) return [];
-    // Every worker claims first, so a table without a column this version uses shows up here.
-    return selectRecords(sql`
+    const claimed: StoredJob[] = [];
+    for (let round = 0; round < CLAIM_ROUNDS && claimed.length < limit; round++) {
+      const keyed = await hasKeyColumn();
+      let batch: { jobs: StoredJob[]; skipped: number };
+      try {
+        batch = await claimBatch(types, limit - claimed.length, keyed);
+      } catch (error) {
+        // Another worker claimed a job with one of the same keys at the same moment, and won;
+        // the next round sees it running. Without the column in view, a migration added it while
+        // this worker ran: look again.
+        if (pgCode(error) !== "23505") throw error;
+        if (!keyed) keyColumnCheckedAt = Number.NEGATIVE_INFINITY;
+        continue;
+      }
+      claimed.push(...batch.jobs);
+      if (batch.skipped === 0) break;
+    }
+    return claimed;
+  }
+
+  async function claimBatch(
+    types: readonly string[],
+    limit: number,
+    keyed: boolean,
+  ): Promise<{ jobs: StoredJob[]; skipped: number }> {
+    // A running job holds its key until it finishes, even past its lease: then it's due again
+    // itself, and the next worker to claim it takes the key with it.
+    const keyIsFree = keyed
+      ? sql`and (c.concurrency_key is null or not exists (
+              select 1 from ${table} r
+              where r.concurrency_key = c.concurrency_key and r.status = 'running' and r.id <> c.id))`
+      : sql``;
+    // FOR UPDATE can't be combined with DISTINCT or window functions, so the first job of each
+    // key is picked from the locked candidates.
+    const picked = keyed
+      ? sql`select id from (
+              select id, concurrency_key, row_number() over (
+                partition by concurrency_key order by priority desc, run_at, id) as n
+              from candidates
+            ) ranked
+            where concurrency_key is null or n = 1`
+      : sql`select id from candidates`;
+    const rows = await executeRecords(sql`
         with input as materialized (select ${now()} as now),
         candidates as (
-          select c.id from ${table} c, input
+          select c.id${keyed ? sql`, c.concurrency_key, c.priority, c.run_at` : sql``}
+          from ${table} c, input
           where c.status in ('pending', 'running') and c.run_at <= input.now
             and c.type in (${sql.join(
               types.map((type) => sql`${type}::text`),
               sql`, `,
             )})
+            ${keyIsFree}
           order by c.priority desc nulls last, c.run_at, c.id
           limit ${limit}
           for update of c skip locked
+        ),
+        picked as (${picked}),
+        claimed as (
+          update ${table} as j
+          set status = 'running', attempts = least(j.attempts::bigint + 1, ${MAX_INT}::bigint)::int,
+            claims = j.claims + 1,
+            locked_by = ${workerId}::text,
+            locked_until = input.now + ${lease}, run_at = input.now + ${lease},
+            started_at = coalesce(j.started_at, input.now), updated_at = input.now
+          from picked, input
+          where j.id = picked.id
+          returning ${RECORD} as record
         )
-        update ${table} as j
-        set status = 'running', attempts = least(j.attempts::bigint + 1, ${MAX_INT}::bigint)::int,
-          claims = j.claims + 1,
-          locked_by = ${workerId}::text,
-          locked_until = input.now + ${lease}, run_at = input.now + ${lease},
-          started_at = coalesce(j.started_at, input.now), updated_at = input.now
-        from candidates, input
-        where j.id = candidates.id
-        returning ${RECORD} as record`);
+        select record, (select count(*) from candidates) - (select count(*) from picked) as skipped
+        from claimed`);
+    return {
+      jobs: rows.map((row) => JSON.parse(row.record as string) as StoredJob),
+      skipped: rows.length === 0 ? 0 : toNumber(rows[0]?.skipped),
+    };
   }
 
   /**
@@ -1037,6 +1202,13 @@ export function createJobs(options: JobsOptions): Jobs {
    * migration this version needs: the error says so, instead of "column does not exist".
    */
   async function selectRecords(statement: SQL): Promise<StoredJob[]> {
+    const rows = await executeRecords(statement);
+    return rows.map((row) => JSON.parse(row.record as string) as StoredJob);
+  }
+
+  /** {@link selectRecords}, with each row as it came. Every worker claims first, so a table
+   * without a column this version uses shows up here. */
+  async function executeRecords(statement: SQL): Promise<Record<string, unknown>[]> {
     let result: unknown;
     try {
       result = await db.execute(statement);
@@ -1048,7 +1220,7 @@ export function createJobs(options: JobsOptions): Jobs {
         { cause: error },
       );
     }
-    return rowsOf<{ record: string }>(result).map((row) => JSON.parse(row.record) as StoredJob);
+    return rowsOf<Record<string, unknown>>(result);
   }
 
   /** Only the worker holding the latest claim may change a running job. */
@@ -1514,8 +1686,13 @@ export function createJobs(options: JobsOptions): Jobs {
           } else if (claimed.length < free) {
             // Nothing more is due right now.
             if (settings.mode === "once") {
-              if (inFlight.size === 0) break;
-              await nextFinish(); // a finishing job may have enqueued another
+              if (inFlight.size > 0) {
+                await nextFinish(); // a finishing job may have enqueued another
+              } else if (!woken) {
+                break;
+              }
+              // Otherwise a job finished during this round's claim, after the claim had looked:
+              // it may have freed a concurrency key or enqueued another, so look again.
             } else if (listening) {
               // Notifications wake it for new jobs. Delayed jobs, retries and schedules send
               // none when they come due, so it sleeps until the first of them.

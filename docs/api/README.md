@@ -10,6 +10,7 @@
 - [@vantedev/groundwork/http](@vantedev/groundwork/http.md)
 - [@vantedev/groundwork/idempotency](@vantedev/groundwork/idempotency.md)
 - [@vantedev/groundwork/jobs](@vantedev/groundwork/jobs/README.md)
+- [@vantedev/groundwork/locks](@vantedev/groundwork/locks.md)
 - [@vantedev/groundwork/next](@vantedev/groundwork/next.md)
 - [@vantedev/groundwork/rate-limit](@vantedev/groundwork/rate-limit.md)
 - [@vantedev/groundwork/schema](@vantedev/groundwork/schema.md)

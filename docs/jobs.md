@@ -51,7 +51,7 @@ Typed background jobs and schedules on your Postgres. Jobs live in a table in yo
 ## Defining jobs
 
 ```ts
-gw.jobs.define(type, { schema, run, maxAttempts, backoff, timeout, priority, onExhausted });
+gw.jobs.define(type, { schema, run, maxAttempts, backoff, timeout, priority, concurrencyKey, onExhausted });
 ```
 
 | Option | Default | Meaning |
@@ -62,6 +62,7 @@ gw.jobs.define(type, { schema, run, maxAttempts, backoff, timeout, priority, onE
 | `backoff` | `{ base: "30s", max: "1h" }` | The wait before a retry is random between 0 and `min(max, base × 2^(attempt−1))` ("full jitter"), so failures don't retry in lockstep. A failed job's `runAt` says when it runs again. Or a fixed ladder, `{ delays: ["30s", "2m", "10m", "30m", "1h"] }`: after the n-th failure, wait the n-th delay exactly, and once the list runs out, repeat the last. |
 | `timeout` | `"5m"` | After this, `context.signal` aborts and the attempt counts as a failure. `false` for no timeout. |
 | `priority` | 0 | Higher runs first. |
+| `concurrencyKey` | none | Jobs with the same key run [one at a time](#one-at-a-time-per-key): a string for the whole type, or a function of the payload, such as ``(payload) => `guild:${payload.guildId}` ``. |
 | `onExhausted(payload, failure, context)` | none | Called once when the last attempt fails, for example to mark a notification as undeliverable. |
 
 `context` has `id`, `type`, `attempt` (1 on the first try), `maxAttempts`, `createdAt` and `signal`. Pass `signal` to `fetch` and database calls, so a timed-out job actually stops.
@@ -88,12 +89,13 @@ const rebuild = gw.jobs.define("roles.rebuild", {
 ## Enqueueing
 
 ```ts
-await job.enqueue(payload, { tx, runAt, delay, priority, dedupeKey, maxAttempts });
+await job.enqueue(payload, { tx, runAt, delay, priority, dedupeKey, maxAttempts, concurrencyKey });
 // → { id, created }
 ```
 
 - `tx`: enqueue inside your transaction.
 - `runAt` / `delay`: not before a time, or not before `"10m"` from now.
+- `concurrencyKey`: overrides the type's [key](#one-at-a-time-per-key) for this job; `null` runs it without one.
 - `dedupeKey`: while a job of the same type and key is pending or running, enqueueing it again returns that job (`created: false`) instead of adding another, even under concurrent enqueues. Once the job finishes, the key is free again. For "only ever once" (one receipt per order, forever), record that in your own table, in the same transaction.
 - `replace: true` (with `dedupeKey`) debounces instead: the pending job with that key takes this call's payload, timing, priority and `maxAttempts`, and keeps its id (`created: false`). Each change pushes the job back, so it runs once, after things settle:
 
@@ -121,9 +123,35 @@ const results = await sendReceipt.enqueueMany(
 - `dedupeKey` works as it does for `enqueue`, including between jobs in the same call: the first one is created, and the others get its id with `created: false`.
 - For more than 1,000 jobs, call it once per 1,000, in the same `tx` if they should commit together.
 
+## One at a time per key
+
+Jobs that share a concurrency key never run at the same time, on any worker, whatever their type. Jobs with other keys, and jobs without one, run alongside them as usual:
+
+```ts
+const syncRoles = gw.jobs.define("roles.sync", {
+  concurrencyKey: (payload: { guildId: string }) => `guild:${payload.guildId}`,
+  async run({ guildId }) {
+    await syncGuildRoles(guildId); // two syncs of one guild would fight over its roles
+  },
+});
+
+await syncRoles.enqueue({ guildId }); // as often as you like: they queue up per guild
+```
+
+- **The key:** a string gives every job of the type the same key, so the type runs one job at a time. A function gets the payload as it was enqueued; returning `null` or `undefined` runs that job without a key. `enqueue`'s and `enqueueMany`'s `concurrencyKey` overrides it for one job. A key is up to 500 characters, compared exactly.
+- **Across types:** keys are shared by every type, so `` { concurrencyKey: `account:${id}` } `` on a charge job and a refund job keeps the two from running at once for one account.
+- **Order:** of the due jobs with a key, a worker takes the first in priority order, and the others wait until it finishes, fails or is retried later. When several workers claim at the same moment, a later job can win the key, so don't rely on the order. A job waiting for its key doesn't hold up others: a worker claims past it.
+- **Crashes:** a running job holds its key until it finishes, also when its worker died. Once its lease runs out it's due again itself, and the next worker to claim it takes the key with it, before any other job with that key.
+- **Workers:** the worker that finishes a job claims the next one for its key at once. With `notify` on, other workers aren't woken for it, so if only another worker runs that job's type, it starts within that worker's poll.
+- **Under the hood:** the claim skips keys that have a running job and takes one job per key, and a unique index on running jobs' keys settles two workers claiming the same key at the same moment: the loser claims again.
+
+`concurrencyKey` needs the `concurrency_key` column and its index, which 1.5.0 added to `gw_jobs`. Until you apply that migration, everything else works, and enqueueing a job with a key throws an `invalid_config` error that says to migrate. Workers look for the column again every minute, so they start using it without a restart. Your own Drizzle queries on the jobs table name every column, so they fail until it's applied.
+
+For work that isn't a job, such as a request that must not run twice at once, use a [lock](locks.md).
+
 ## How jobs run
 
-- **Claiming:** a worker claims up to `concurrency` jobs in one statement, using `FOR UPDATE SKIP LOCKED` (so workers never wait on each other), ordered by priority and due time through a partial index.
+- **Claiming:** a worker claims up to `concurrency` jobs in one statement, using `FOR UPDATE SKIP LOCKED` (so workers never wait on each other), ordered by priority and due time through a partial index. A job whose [concurrency key](#one-at-a-time-per-key) is taken waits.
 - **Leases:** a claimed job is leased to its worker (`lease`, default `"1m"`), and the worker renews the lease while the handler runs. If the worker dies, the lease runs out and another worker picks the job up. There's no fixed "stale after 5 minutes" rule.
 - **Fencing:** each claim bumps the job's `claims` count, and only the worker holding the latest claim can complete or fail it. A worker that froze and wakes up late can't overwrite the result of the worker that took over. `claims` never goes down, unlike `attempts`, which a replace or `retry` starts again, so this holds even when the attempt number comes round again. If its lease is lost, the handler's `signal` aborts.
 - **Failures** are retried with backoff until `maxAttempts`, then the job is marked `failed` and `onExhausted` runs. A job whose worker died during its last attempt also fails, rather than running again.

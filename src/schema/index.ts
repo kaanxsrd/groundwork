@@ -28,6 +28,7 @@ import {
   type JobSchedulesTable,
   type JobsTable,
 } from "./jobs.ts";
+import { buildLocksTable, type LocksTable } from "./locks.ts";
 import { buildRateLimitsTable, type RateLimitsTable } from "./rate-limits.ts";
 import { buildSettingsTable, type SettingsTable } from "./settings.ts";
 
@@ -39,6 +40,7 @@ export type {
   IdempotencyKeysTable,
   JobSchedulesTable,
   JobsTable,
+  LocksTable,
   RateLimitsTable,
   SettingsTable,
 };
@@ -69,6 +71,7 @@ export type GroundworkTables<TSchema extends string | undefined = undefined> = {
   readonly counters: CountersTable<TSchema>;
   readonly settings: SettingsTable<TSchema>;
   readonly bursts: BurstsTable<TSchema>;
+  readonly locks: LocksTable<TSchema>;
 } & (TSchema extends string
   ? {
       /** The Postgres schema. Export it too, or drizzle-kit won't generate `CREATE SCHEMA`. */
@@ -98,6 +101,7 @@ export function groundworkTables<const TSchema extends string | undefined = unde
     counters: buildCountersTable(factory),
     settings: buildSettingsTable(factory),
     bursts: buildBurstsTable(factory),
+    locks: buildLocksTable(factory),
   };
   return (
     factory.pgSchema === undefined ? tables : { ...tables, schema: factory.pgSchema }
