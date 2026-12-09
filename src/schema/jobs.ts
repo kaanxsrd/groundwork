@@ -62,6 +62,9 @@ export function buildJobsTable<TSchema extends string | undefined>(factory: Tabl
       // `{ claim, value }`: what the handler last reported with context.progress(), and which
       // claim reported it, so a retry never shows the previous attempt's progress.
       progress: jsonb("progress").$type<unknown>(),
+      // The trace context of the enqueue, such as `{ traceparent }`, while OpenTelemetry tracing
+      // is on, so the run continues that trace. Added in 1.7.
+      traceContext: jsonb("trace_context").$type<Record<string, string>>(),
       createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
       startedAt: timestamp("started_at", { withTimezone: true }),
       completedAt: timestamp("completed_at", { withTimezone: true }),

@@ -139,6 +139,97 @@ describe("counters", () => {
     expect(await hits.get("page")).toBe(0);
   });
 
+  test("consume counts within the limit only, and the quota resets with the month", async () => {
+    // 21:30 UTC on Dec 31 is 00:30 on Jan 1 in Istanbul: a new month there.
+    const clock = createTestClock("2026-12-31T20:30:00Z");
+    const generations = countersAt(clock).counter({
+      name: unique("ai.generations"),
+      period: "month",
+      timezone: "Europe/Istanbul",
+    });
+    const first = await generations.consume("org_1", { limit: 3 });
+    expect(first).toEqual({
+      allowed: true,
+      used: 1,
+      limit: 3,
+      remaining: 2,
+      resetsAt: new Date("2026-12-31T21:00:00Z"),
+    });
+    expect(await generations.consume("org_1", { limit: 3, amount: 2 })).toMatchObject({
+      allowed: true,
+      used: 3,
+      remaining: 0,
+    });
+    // a denied use counts nothing
+    expect(await generations.consume("org_1", { limit: 3 })).toMatchObject({
+      allowed: false,
+      used: 3,
+      remaining: 0,
+    });
+    expect(await generations.get("org_1")).toBe(3);
+    // more than the limit at once is denied before anything is written
+    expect(await generations.consume("org_2", { limit: 3, amount: 4 })).toMatchObject({
+      allowed: false,
+      used: 0,
+      remaining: 3,
+    });
+    expect(await generations.get("org_2")).toBe(0);
+    // a plan with a higher limit can use more of the same bucket
+    expect((await generations.consume("org_1", { limit: 10 })).used).toBe(4);
+    // a use given back
+    await generations.add("org_1", -1);
+    expect(await generations.usage("org_1", { limit: 3 })).toEqual({
+      used: 3,
+      limit: 3,
+      remaining: 0,
+      resetsAt: new Date("2026-12-31T21:00:00Z"),
+    });
+
+    clock.advance("1h");
+    expect(await generations.usage("org_1", { limit: 3 })).toEqual({
+      used: 0,
+      limit: 3,
+      remaining: 3,
+      resetsAt: new Date("2027-01-31T21:00:00Z"),
+    });
+    expect((await generations.consume("org_1", { limit: 3 })).allowed).toBe(true);
+  });
+
+  test("consume never goes past the limit, even all at once, and counts in a transaction", async () => {
+    const clock = createTestClock("2026-12-01T12:00:00Z");
+    const exports_ = countersAt(clock).counter({ name: unique("exports"), period: "day" });
+    const results = await Promise.all(
+      Array.from({ length: 40 }, () => exports_.consume("team", { limit: 7 })),
+    );
+    expect(results.filter((result) => result.allowed)).toHaveLength(7);
+    expect(await exports_.get("team")).toBe(7);
+
+    const rollback = new Error("roll back");
+    await database.current.db
+      .transaction(async (tx) => {
+        expect((await exports_.consume("other", { limit: 1, tx })).allowed).toBe(true);
+        throw rollback;
+      })
+      .catch((error: unknown) => {
+        if (error !== rollback) throw error;
+      });
+    expect(await exports_.get("other")).toBe(0);
+
+    const forever = countersAt(clock).counter({ name: unique("lifetime"), period: "all" });
+    expect(await forever.consume("u", { limit: 1 })).toMatchObject({
+      allowed: true,
+      resetsAt: null,
+    });
+    expect(await forever.usage("u", { limit: 1 })).toMatchObject({ remaining: 0, resetsAt: null });
+
+    expect(await codeOf(() => exports_.consume("team", {} as never))).toBe("invalid_argument");
+    expect(await codeOf(() => exports_.consume("team", { limit: -1 }))).toBe("invalid_argument");
+    expect(await codeOf(() => exports_.consume("team", { limit: 5, amount: 0 }))).toBe(
+      "invalid_argument",
+    );
+    expect(await codeOf(() => exports_.usage("team", undefined as never))).toBe("invalid_argument");
+  });
+
   test("prune deletes buckets past keep, and nothing newer", async () => {
     const clock = createTestClock("2026-12-01T12:00:00Z");
     const counters = countersAt(clock);

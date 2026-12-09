@@ -6,6 +6,7 @@ import { errorText, GroundworkError } from "../internal/errors.ts";
 import { renewEveryMs } from "../internal/lease.ts";
 import { consoleLogger } from "../internal/logger.ts";
 import { assertTableColumns } from "../internal/table.ts";
+import { createTelemetry, traced } from "../internal/telemetry.ts";
 import { storableId } from "../internal/text.ts";
 import { LOCK_COLUMNS } from "../schema/locks.ts";
 import type {
@@ -90,6 +91,7 @@ export function createLocks(options: LocksOptions): Locks {
   }
   assertTableColumns(table, LOCK_COLUMNS, "locks table from groundworkTables()");
   const logger = options.logger ?? consoleLogger;
+  const telemetry = createTelemetry(options.opentelemetry);
   const defaultOwner =
     options.owner === undefined
       ? `${hostname()}:${process.pid}`
@@ -221,7 +223,7 @@ export function createLocks(options: LocksOptions): Locks {
     return row ? infoOf(row) : null;
   }
 
-  return {
+  const locks: Locks = {
     async acquire(name, acquireOptions): Promise<Lock | null> {
       const checked = validName(name);
       const parsed = parse(acquireOptions);
@@ -402,5 +404,31 @@ export function createLocks(options: LocksOptions): Locks {
         if (deleted < CLEANUP_BATCH) return total;
       }
     },
+  };
+  if (!telemetry.enabled) return locks;
+  const named = (name: unknown) =>
+    typeof name === "string" ? { "groundwork.lock.name": name } : {};
+  return {
+    ...locks,
+    acquire: traced(telemetry, "groundwork.lock.acquire", locks.acquire, {
+      start: named,
+      result: (lock) =>
+        lock === null
+          ? { "groundwork.lock.acquired": false }
+          : { "groundwork.lock.acquired": true, "groundwork.lock.token": lock.token },
+    }),
+    run: (name, fn, runOptions) =>
+      telemetry.span("groundwork.lock.run", { attributes: named(name) }, async (span) => {
+        const outcome = await locks.run(
+          name,
+          (lock) => {
+            span.set({ "groundwork.lock.token": lock.token });
+            return fn(lock);
+          },
+          runOptions,
+        );
+        span.set({ "groundwork.lock.acquired": outcome.acquired });
+        return outcome;
+      }),
   };
 }

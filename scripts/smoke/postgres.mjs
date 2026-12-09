@@ -1,6 +1,7 @@
 // Runs in the smoke project under plain Node: migrates a fresh database with the SQL drizzle-kit
 // generated from groundworkTables(), then uses every module against it through the published API.
 import assert from "node:assert/strict";
+import * as otel from "@opentelemetry/api";
 import { createGroundwork } from "@vantedev/groundwork";
 import { groundworkTables } from "@vantedev/groundwork/schema";
 import { drizzle } from "drizzle-orm/postgres-js";
@@ -25,6 +26,8 @@ try {
     db,
     tables: groundworkTables(),
     secret: "smoke-test-secret-0123456789abcdefghij",
+    // The API without an SDK, as an app that hasn't set tracing up yet has it: no-op spans.
+    opentelemetry: otel,
     audit: { actions: ["smoke.run"] },
     apiKeys: {
       namespace: "smk",
@@ -160,6 +163,11 @@ try {
     { subject: "guild:1:b", value: 9 },
     { subject: "guild:1:a", value: 5 },
   ]);
+  const generations = gw.counters.counter({ name: "smoke.generations", period: "month" });
+  assert.equal((await generations.consume("org_1", { limit: 2, amount: 2 })).allowed, true);
+  const over = await generations.consume("org_1", { limit: 2 });
+  assert.equal(over.allowed, false);
+  assert.ok(over.resetsAt instanceof Date, "a month's quota resets");
   const guild = gw.settings.define("smoke.guild", {
     defaults: { prefix: "!", flags: { a: true } },
   });

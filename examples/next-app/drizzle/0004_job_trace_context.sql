@@ -1,0 +1,1 @@
+ALTER TABLE "gw_jobs" ADD COLUMN "trace_context" jsonb;

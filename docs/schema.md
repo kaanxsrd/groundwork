@@ -109,6 +109,7 @@ One row per job. See [background jobs](jobs.md).
 | `priority`, `attempts`, `max_attempts` | `integer` | `attempts` counts the tries so far; a replace or `retry` starts it again. A job that gave up its key to a replace has it set to `max_attempts`, and one whose worker stopped on the last try is one over. |
 | `claims` | `integer` | Every claim, never reset. It fences out workers that lost their lease: only the latest claim can finish the job. |
 | `progress` | `jsonb` | What the handler last reported with `context.progress()`, as `{ claim, value }`, so a retry's progress starts empty. Added in 1.1.0; of groundwork's own calls, only `progress()` needs it, but your own queries that select the whole table do too. |
+| `trace_context` | `jsonb` | The trace context of the enqueue, such as `{ traceparent }`, while [tracing](tracing.md) is on, so the run continues that trace. Added in 1.7.0; without it, jobs run as before, in traces of their own. |
 | `run_at` | `timestamptz` | When it's due. While running: when its lease ends, so a dead worker's job becomes due again by itself. |
 | `locked_until`, `locked_by` | | The current lease and its worker. |
 | `dedupe_key` | `text` | Unique per type while pending or running. |

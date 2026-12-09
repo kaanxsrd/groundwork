@@ -14,6 +14,7 @@ import { errorText, GroundworkError } from "../internal/errors.ts";
 import { renewEveryMs } from "../internal/lease.ts";
 import { consoleLogger, createOnceLogger, type Logger } from "../internal/logger.ts";
 import { assertTableColumns } from "../internal/table.ts";
+import { createTelemetry, type OpenTelemetryApi } from "../internal/telemetry.ts";
 import { storableId } from "../internal/text.ts";
 import { IDEMPOTENCY_KEY_COLUMNS, type IdempotencyKeysTable } from "../schema/idempotency-keys.ts";
 import {
@@ -54,6 +55,8 @@ export interface IdempotencyOptions {
   readonly clock?: Clock | undefined;
   /** Defaults to `console` (warnings and errors only). */
   readonly logger?: Logger | undefined;
+  /** Your `@opentelemetry/api` (`import * as otel from "@opentelemetry/api"`), to trace `handle` and `run`. Defaults to no tracing. */
+  readonly opentelemetry?: OpenTelemetryApi | undefined;
 }
 
 /** How one key, and what it's used for, is stored under one secret. */
@@ -130,6 +133,7 @@ export function createIdempotency(options: IdempotencyOptions): Idempotency {
     maxMs: MAX_TIMER_MS,
   });
   const logger = options.logger ?? consoleLogger;
+  const telemetry = createTelemetry(options.opentelemetry);
   const once = createOnceLogger(logger);
 
   /** The time a statement works with: the injected clock, else Postgres's `now()`. */
@@ -439,7 +443,7 @@ export function createIdempotency(options: IdempotencyOptions): Idempotency {
     return ["request", request.method.toUpperCase(), url.pathname + url.search, body];
   }
 
-  return {
+  const idempotency: Idempotency = {
     async handle(request, handleOptions: HandleOptions, handler) {
       if (typeof handleOptions !== "object" || handleOptions === null) {
         throw new GroundworkError("invalid_argument", "handle() needs options with a scope.");
@@ -594,5 +598,33 @@ export function createIdempotency(options: IdempotencyOptions): Idempotency {
         if (deleted < CLEANUP_BATCH) return total;
       }
     },
+  };
+  if (!telemetry.enabled) return idempotency;
+  return {
+    ...idempotency,
+    handle: (request, handleOptions, handler) =>
+      telemetry.span("groundwork.idempotency.handle", {}, async (span) => {
+        let ran = false;
+        const response = await idempotency.handle(request, handleOptions, () => {
+          ran = true;
+          return handler();
+        });
+        // A response the handler didn't make is a replay, or a 400, 409 or 422 about the key.
+        span.set({
+          "http.response.status_code": response.status,
+          "groundwork.idempotency.ran": ran,
+        });
+        return response;
+      }),
+    run: (input, fn) =>
+      telemetry.span("groundwork.idempotency.run", {}, async (span) => {
+        const result = await idempotency.run(input, fn);
+        span.set(
+          result.ok
+            ? { "groundwork.idempotency.replayed": result.replayed }
+            : { "groundwork.idempotency.reason": result.reason },
+        );
+        return result;
+      }),
   };
 }

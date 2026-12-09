@@ -92,6 +92,20 @@ Safe retries per the IETF draft. A repeated request gets the stored response; a 
 </td>
   </tr>
   <tr>
+    <td width="50%" valign="top">
+
+**[Quotas and leaderboards](docs/counters.md)**<br>
+Counters per subject in hour, day, week or month buckets in a time zone, for charts and leaderboards, and quotas that never go past their limit: 100 generations a month on the free plan, reset on the 1st.
+
+</td>
+    <td width="50%" valign="top">
+
+**[Tracing](docs/tracing.md)**<br>
+Pass your `@opentelemetry/api`, and jobs, rate limits, API keys, idempotency, locks and tokens show up in your traces. A job's run continues the trace of the request that enqueued it.
+
+</td>
+  </tr>
+  <tr>
     <td colspan="2" valign="top">
 
 **[A CLI and a live dashboard](docs/cli.md)**<br>
@@ -360,7 +374,7 @@ The guides are also at **[groundwork.vante.app](https://groundwork.vante.app)**,
 | [API keys](docs/api-keys.md) | Key format, scopes, verification, rotation, allowlists, per-key limits |
 | [Background jobs](docs/jobs.md) | Workers, leases, retries, one at a time per key, schedules, health |
 | [Idempotency keys](docs/idempotency.md) | What's stored, status codes, crashes, `run()` |
-| [Counters](docs/counters.md) | Totals per subject in time buckets, charts and leaderboards |
+| [Counters](docs/counters.md) | Totals per subject in time buckets, charts, leaderboards and quotas |
 | [Settings](docs/settings.md) | Per-scope settings over defaults, patches, versions, audit |
 | [Burst detection](docs/bursts.md) | Raids and other bursts of different members, one alert per trip |
 | [Distributed locks](docs/locks.md) | One holder per name across processes, leases, fencing tokens |
@@ -370,6 +384,7 @@ The guides are also at **[groundwork.vante.app](https://groundwork.vante.app)**,
 | [HTTP helpers](docs/http.md) | The same wrappers for `Bun.serve`, Deno, Hono and tRPC |
 | [Bots and backends](docs/backend.md) | Cooldowns, strikes, cron in your time zone, temp bans, duplicate events, on Bun |
 | [Testing your app](docs/testing.md) | Real Postgres, the test clock, calling routes directly |
+| [Tracing](docs/tracing.md) | OpenTelemetry spans, and job runs in the trace that enqueued them |
 | [Migrating](docs/migrating.md) | Moving off hand-rolled tables, module by module |
 | [Example app](examples/next-app) | Every module in one Next.js 16 app |
 | [Releasing](docs/releasing.md) | For maintainers: versions, provenance, trusted publishing |

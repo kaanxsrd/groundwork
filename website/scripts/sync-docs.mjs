@@ -47,7 +47,7 @@ const SECTIONS = [
     },
   ],
   ["Run it", { next: "Triangle", http: "Globe", backend: "Bot" }],
-  ["Guides", { testing: "FlaskConical", migrating: "ArrowRightLeft" }],
+  ["Guides", { testing: "FlaskConical", tracing: "Activity", migrating: "ArrowRightLeft" }],
   ["Project", { changelog: "RotateCcwClock", releasing: "PackageCheck" }],
 ];
 /** Entry points with an API page, in the order the reference lists them. */

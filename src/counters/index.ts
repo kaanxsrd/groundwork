@@ -24,4 +24,7 @@ export type {
   Counters,
   CountersOptions,
   CounterWriteOptions,
+  QuotaOptions,
+  QuotaResult,
+  QuotaUsage,
 } from "./types.ts";

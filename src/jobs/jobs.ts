@@ -19,6 +19,13 @@ import { consoleLogger, createOnceLogger, type Logger } from "../internal/logger
 import { afterCondition, newestFirst } from "../internal/page.ts";
 import { type StandardSchemaV1, validateWith } from "../internal/standard-schema.ts";
 import { assertTableColumns } from "../internal/table.ts";
+import {
+  carrierOf,
+  createTelemetry,
+  type OpenTelemetryApi,
+  type SpanAttributes,
+  type SpanHandle,
+} from "../internal/telemetry.ts";
 import { isStorable, storable } from "../internal/text.ts";
 import {
   JOB_COLUMNS,
@@ -82,6 +89,12 @@ export interface JobsOptions {
   readonly clock?: Clock | undefined;
   /** Defaults to `console` (warnings and errors only). */
   readonly logger?: Logger | undefined;
+  /**
+   * Your `@opentelemetry/api` (`import * as otel from "@opentelemetry/api"`), to trace enqueueing
+   * and each run. A run continues the trace of the request that enqueued it, once the jobs table
+   * has the 1.7 `trace_context` column. Defaults to no tracing.
+   */
+  readonly opentelemetry?: OpenTelemetryApi | undefined;
   /** For tests: the random source for backoff jitter. Defaults to `Math.random`. */
   readonly random?: (() => number) | undefined;
 }
@@ -108,8 +121,11 @@ const MAX_ATTEMPTS = 2_147_483_646;
 const MAX_INT = 2_147_483_647;
 /** Claim rounds per call at most, when jobs were left out for sharing a concurrency key. */
 const CLAIM_ROUNDS = 4;
-/** How often to look for the 1.5 `concurrency_key` column again while the table doesn't have it. */
-const KEY_COLUMN_RECHECK_MS = 60_000;
+/**
+ * How often to look again for a column added after 1.0 (`concurrency_key` in 1.5, `trace_context`
+ * in 1.7) while the table doesn't have it.
+ */
+const ADDED_COLUMN_RECHECK_MS = 60_000;
 /** A schedule's tick may run this early at most (and never more than a tenth of `every`). */
 const SCHEDULE_EARLY_MAX_MS = 5_000;
 /** `work()`'s default poll while it listens for notifications: only a safety net then. */
@@ -185,6 +201,8 @@ interface StoredJob {
   progress?: unknown;
   /** Only in records read by get() and list(). */
   concurrency_key?: string | null;
+  /** Only in claimed records, while tracing is on. */
+  trace_context?: unknown;
 }
 
 /**
@@ -193,13 +211,30 @@ interface StoredJob {
  */
 const ms = (column: string) => `floor(extract(epoch from ${column}) * 1000)::float8`;
 
-const RECORD = sql.raw(`jsonb_build_object(
+const RECORD_FIELDS = `
   'id', j.id::text, 'type', j.type, 'payload', j.payload, 'status', j.status, 'priority', j.priority,
   'attempts', j.attempts, 'max_attempts', j.max_attempts, 'claims', j.claims, 'run_at', ${ms("j.run_at")},
   'locked_until', ${ms("j.locked_until")}, 'locked_by', j.locked_by, 'dedupe_key', j.dedupe_key,
   'last_error', j.last_error, 'result', j.result, 'created_at', ${ms("j.created_at")},
-  'started_at', ${ms("j.started_at")}, 'completed_at', ${ms("j.completed_at")}, 'updated_at', ${ms("j.updated_at")}
-)::text`);
+  'started_at', ${ms("j.started_at")}, 'completed_at', ${ms("j.completed_at")}, 'updated_at', ${ms("j.updated_at")}`;
+
+const RECORD = sql.raw(`jsonb_build_object(${RECORD_FIELDS})::text`);
+
+/**
+ * RECORD plus the trace context stored when the job was enqueued, for a claim while tracing is
+ * on. Read through to_jsonb(j), which gives null before the 1.7 migration adds the column.
+ */
+const RECORD_TRACED = sql.raw(
+  `jsonb_build_object(${RECORD_FIELDS}, 'trace_context', to_jsonb(j) -> 'trace_context')::text`,
+);
+
+/** OpenTelemetry's messaging attributes for a job span. */
+const messaging = (type: string, operation: "send" | "process"): SpanAttributes => ({
+  "messaging.system": "groundwork",
+  "messaging.operation.type": operation,
+  "messaging.operation.name": operation === "send" ? "enqueue" : "process",
+  "messaging.destination.name": type,
+});
 
 /**
  * RECORD plus the latest run's progress and the concurrency key, for get() and list(). Read
@@ -350,6 +385,7 @@ export function createJobs(options: JobsOptions): Jobs {
   }
   const random = options.random ?? Math.random;
   const logger = options.logger ?? consoleLogger;
+  const telemetry = createTelemetry(options.opentelemetry);
   const once = createOnceLogger(logger);
   if (options.notify !== undefined && typeof options.notify !== "boolean") {
     throw new GroundworkError("invalid_config", "notify must be true or false.");
@@ -580,34 +616,67 @@ export function createJobs(options: JobsOptions): Jobs {
     const quote = (identifier: string) => `"${identifier.replaceAll('"', '""')}"`;
     return schema === undefined ? quote(name) : `${quote(schema)}.${quote(name)}`;
   })();
-  let keyColumnSeen = false;
-  let keyColumnCheckedAt = Number.NEGATIVE_INFINITY;
+  /** Columns added after 1.0 that statements only write once a migration has added them. */
+  type AddedColumn = "concurrency_key" | "trace_context";
+  const columnsSeen = new Set<AddedColumn>();
+  let columnsCheckedAt = Number.NEGATIVE_INFINITY;
 
   /**
-   * Whether the jobs table has `concurrency_key`, added in 1.5. Until it has, this looks again at
-   * most once a minute, so workers pick up a migration applied while they run. A missing column
-   * isn't an error here, so it's safe inside a caller's transaction.
+   * Whether the jobs table has `column`: `concurrency_key` came in 1.5, `trace_context` in 1.7.
+   * Until it has, this looks again at most once a minute, so workers pick up a migration applied
+   * while they run. A missing column isn't an error here, so it's safe inside a caller's
+   * transaction.
    */
-  async function hasKeyColumn(target: GroundworkDatabase = db): Promise<boolean> {
-    if (keyColumnSeen) return true;
-    if (performance.now() - keyColumnCheckedAt < KEY_COLUMN_RECHECK_MS) return false;
-    const [row] = rowsOf<{ present: unknown }>(
+  async function hasColumn(column: AddedColumn, target: GroundworkDatabase = db): Promise<boolean> {
+    if (columnsSeen.has(column)) return true;
+    if (performance.now() - columnsCheckedAt < ADDED_COLUMN_RECHECK_MS) return false;
+    const rows = rowsOf<{ name: string }>(
       await target.execute(sql`
-        select exists (
-          select 1 from pg_attribute
-          where attrelid = to_regclass(${tableRef}::text) and attname = 'concurrency_key'
-            and not attisdropped
-        ) as present`),
+        select attname::text as name from pg_attribute
+        where attrelid = to_regclass(${tableRef}::text)
+          and attname in ('concurrency_key', 'trace_context') and not attisdropped`),
     );
-    keyColumnCheckedAt = performance.now();
-    keyColumnSeen = row?.present === true || row?.present === "t";
-    return keyColumnSeen;
+    columnsCheckedAt = performance.now();
+    for (const row of rows) columnsSeen.add(row.name as AddedColumn);
+    return columnsSeen.has(column);
   }
+  const hasKeyColumn = (target?: GroundworkDatabase) => hasColumn("concurrency_key", target);
 
-  async function enqueue(
+  /**
+   * The trace context to store with jobs enqueued now (the enqueue span's), or `null` to leave
+   * `trace_context` out: when tracing is off, or the table doesn't have the column yet. Then runs
+   * start traces of their own.
+   */
+  type TraceWrite = { readonly json: string | null } | null;
+  async function traceWrite(target: GroundworkDatabase): Promise<TraceWrite> {
+    if (!telemetry.enabled || !(await hasColumn("trace_context", target))) return null;
+    const carrier = telemetry.carrier();
+    return { json: carrier === null ? null : JSON.stringify(carrier) };
+  }
+  const traceColumn = (trace: TraceWrite): SQL => (trace === null ? sql`` : sql`, trace_context`);
+  const traceValue = (trace: TraceWrite): SQL =>
+    trace === null ? sql`` : sql`, ${jsonbParam(trace.json)}`;
+
+  function enqueue(
     handler: Handler,
     payload: unknown,
     enqueueOptions: EnqueueOptions = {},
+  ): Promise<EnqueueResult> {
+    return telemetry.span(
+      `enqueue ${handler.type}`,
+      { kind: "producer", attributes: messaging(handler.type, "send") },
+      async (span) => {
+        const result = await enqueueTraced(handler, payload, enqueueOptions);
+        span.set({ "messaging.message.id": result.id, "groundwork.job.created": result.created });
+        return result;
+      },
+    );
+  }
+
+  async function enqueueTraced(
+    handler: Handler,
+    payload: unknown,
+    enqueueOptions: EnqueueOptions,
   ): Promise<EnqueueResult> {
     const replace = enqueueOptions.replace ?? false;
     if (typeof replace !== "boolean") {
@@ -623,14 +692,15 @@ export function createJobs(options: JobsOptions): Jobs {
           : sql`input.now`;
 
     const target = enqueueOptions.tx ?? db;
-    if (replace) {
-      if (dedupeKey === null) {
-        throw new GroundworkError(
-          "invalid_argument",
-          "replace needs a dedupeKey: it replaces the pending job with that key.",
-        );
-      }
-      return enqueueReplacing(handler, prepared, dedupeKey, runAt, target);
+    if (replace && dedupeKey === null) {
+      throw new GroundworkError(
+        "invalid_argument",
+        "replace needs a dedupeKey: it replaces the pending job with that key.",
+      );
+    }
+    const trace = await traceWrite(target);
+    if (replace && dedupeKey !== null) {
+      return enqueueReplacing(handler, prepared, dedupeKey, runAt, target, trace);
     }
     for (let round = 0; round < 3; round++) {
       const rows = rowsOf<{ id: string; created: boolean }>(
@@ -638,9 +708,9 @@ export function createJobs(options: JobsOptions): Jobs {
           target.execute(sql`
           with input as materialized (select ${now()} as now),
           inserted as (
-            insert into ${table} as j (type, payload, priority, max_attempts, run_at, dedupe_key${keyColumn(concurrencyKey)}, created_at, updated_at)
+            insert into ${table} as j (type, payload, priority, max_attempts, run_at, dedupe_key${keyColumn(concurrencyKey)}${traceColumn(trace)}, created_at, updated_at)
             select ${handler.type}::text, ${jsonbParam(JSON.stringify(json))}, ${priority}::int, ${maxAttempts}::int,
-              ${runAt}, ${dedupeKey}::text${keyValue(concurrencyKey)}, input.now, input.now
+              ${runAt}, ${dedupeKey}::text${keyValue(concurrencyKey)}${traceValue(trace)}, input.now, input.now
             from input
             on conflict (type, dedupe_key) where dedupe_key is not null and status in ('pending', 'running') do nothing
             returning j.id::text as id${notifying(sql`j.type`)}
@@ -689,8 +759,11 @@ export function createJobs(options: JobsOptions): Jobs {
     dedupeKey: string,
     runAt: SQL,
     target: GroundworkDatabase,
+    trace: TraceWrite,
   ): Promise<EnqueueResult> {
     const payload = jsonbParam(JSON.stringify(job.json));
+    // The replaced job carries this call's trace context, or none.
+    const setTrace = trace === null ? sql`` : sql`, trace_context = ${jsonbParam(trace.json)}`;
     const mine = sql`j.type = ${handler.type}::text and j.dedupe_key = ${dedupeKey}::text`;
     const key = job.concurrencyKey;
     // The replaced job takes this call's key, or loses the one it had.
@@ -707,7 +780,7 @@ export function createJobs(options: JobsOptions): Jobs {
           with input as materialized (select ${now()} as now, ${current()} as current),
           replaced as (
             update ${table} as j set payload = ${payload}, run_at = ${runAt},
-              priority = ${job.priority}::int${setKey},
+              priority = ${job.priority}::int${setKey}${setTrace},
               -- The new payload's tries start from 0. Claims fence workers, so they stay.
               attempts = 0, max_attempts = ${job.maxAttempts}::int, last_error = null,
               status = 'pending', locked_by = null, locked_until = null, updated_at = input.now
@@ -717,9 +790,9 @@ export function createJobs(options: JobsOptions): Jobs {
             returning j.id::text as id${notifying(sql`j.type`)}
           ),
           inserted as (
-            insert into ${table} as j (type, payload, priority, max_attempts, run_at, dedupe_key${keyColumn(key)}, created_at, updated_at)
+            insert into ${table} as j (type, payload, priority, max_attempts, run_at, dedupe_key${keyColumn(key)}${traceColumn(trace)}, created_at, updated_at)
             select ${handler.type}::text, ${payload}, ${job.priority}::int, ${job.maxAttempts}::int,
-              ${runAt}, ${dedupeKey}::text${keyValue(key)}, input.now, input.now
+              ${runAt}, ${dedupeKey}::text${keyValue(key)}${traceValue(trace)}, input.now, input.now
             from input
             where not exists (select 1 from replaced)
             on conflict (type, dedupe_key) where dedupe_key is not null and status in ('pending', 'running') do nothing
@@ -755,10 +828,32 @@ export function createJobs(options: JobsOptions): Jobs {
    * order Postgres inserts them in. Of the jobs that share a `dedupeKey`, only the first is
    * inserted, as if they'd been enqueued one after another.
    */
-  async function enqueueMany(
+  function enqueueMany(
     handler: Handler,
     items: readonly EnqueueManyItem<unknown>[],
     manyOptions: EnqueueManyOptions = {},
+  ): Promise<EnqueueResult[]> {
+    return telemetry.span(
+      `enqueue ${handler.type}`,
+      {
+        kind: "producer",
+        attributes: {
+          ...messaging(handler.type, "send"),
+          ...(Array.isArray(items) ? { "messaging.batch.message_count": items.length } : {}),
+        },
+      },
+      async (span) => {
+        const results = await enqueueManyTraced(handler, items, manyOptions);
+        span.set({ "groundwork.jobs.created": results.filter((result) => result.created).length });
+        return results;
+      },
+    );
+  }
+
+  async function enqueueManyTraced(
+    handler: Handler,
+    items: readonly EnqueueManyItem<unknown>[],
+    manyOptions: EnqueueManyOptions,
   ): Promise<EnqueueResult[]> {
     if (!Array.isArray(items)) {
       throw new GroundworkError(
@@ -824,6 +919,7 @@ export function createJobs(options: JobsOptions): Jobs {
     const keyed = records.some((record) => record.concurrency_key !== null);
 
     const target = manyOptions.tx ?? db;
+    const trace = await traceWrite(target);
     type Batch = typeof records;
     const insertBatch = async (batch: Batch) =>
       rowsOf<{ kind: "inserted" | "existing"; id: string; dedupe_key: string | null }>(
@@ -842,10 +938,10 @@ export function createJobs(options: JobsOptions): Jobs {
             order by dedupe_key, i)
         ),
         inserted as (
-          insert into ${table} as j (id, type, payload, priority, max_attempts, run_at, dedupe_key${keyed ? sql`, concurrency_key` : sql``}, created_at, updated_at)
+          insert into ${table} as j (id, type, payload, priority, max_attempts, run_at, dedupe_key${keyed ? sql`, concurrency_key` : sql``}${traceColumn(trace)}, created_at, updated_at)
           select f.id, ${handler.type}::text, f.payload::jsonb, f.priority, f.max_attempts,
             coalesce(f.run_at, input.now + coalesce(f.delay_ms, 0) * interval '1 millisecond'),
-            f.dedupe_key${keyed ? sql`, f.concurrency_key` : sql``}, input.now, input.now
+            f.dedupe_key${keyed ? sql`, f.concurrency_key` : sql``}${traceValue(trace)}, input.now, input.now
           from firsts as f, input
           -- In key order, so concurrent calls that share keys wait for each other's keys in the
           -- same order and can't deadlock. Ids were made in the app, so results keep the caller's.
@@ -1131,7 +1227,7 @@ export function createJobs(options: JobsOptions): Jobs {
         // the next round sees it running. Without the column in view, a migration added it while
         // this worker ran: look again.
         if (pgCode(error) !== "23505") throw error;
-        if (!keyed) keyColumnCheckedAt = Number.NEGATIVE_INFINITY;
+        if (!keyed) columnsCheckedAt = Number.NEGATIVE_INFINITY;
         continue;
       }
       claimed.push(...batch.jobs);
@@ -1187,7 +1283,7 @@ export function createJobs(options: JobsOptions): Jobs {
             started_at = coalesce(j.started_at, input.now), updated_at = input.now
           from picked, input
           where j.id = picked.id
-          returning ${RECORD} as record
+          returning ${telemetry.enabled ? RECORD_TRACED : RECORD} as record
         )
         select record, (select count(*) from candidates) - (select count(*) from picked) as skipped
         from claimed`);
@@ -1339,7 +1435,24 @@ export function createJobs(options: JobsOptions): Jobs {
     scheduled: number;
   }
 
-  async function execute(job: StoredJob, counters: Counters): Promise<void> {
+  /** Runs a claimed job in a span that continues the trace it was enqueued in. */
+  function execute(job: StoredJob, counters: Counters): Promise<void> {
+    return telemetry.span(
+      `process ${job.type}`,
+      {
+        kind: "consumer",
+        parent: carrierOf(job.trace_context),
+        attributes: {
+          ...messaging(job.type, "process"),
+          "messaging.message.id": job.id,
+          "groundwork.job.attempt": job.attempts,
+        },
+      },
+      (span) => executeTraced(job, counters, span),
+    );
+  }
+
+  async function executeTraced(job: StoredJob, counters: Counters, span: SpanHandle) {
     const handler = handlers.get(job.type);
     if (!handler) return; // claim only selects known types
     const controller = new AbortController();
@@ -1357,7 +1470,9 @@ export function createJobs(options: JobsOptions): Jobs {
           }
         : {}),
     };
-    const record = (outcome: "retried" | "failed" | "lost") => {
+    const record = (outcome: "retried" | "failed" | "lost", error?: unknown) => {
+      span.set({ "groundwork.job.outcome": outcome });
+      if (error !== undefined) span.fail(error);
       if (outcome === "lost") {
         logger.warn(
           `Job "${job.type}" finished after this worker lost its lease; another worker owns it now.`,
@@ -1384,7 +1499,7 @@ export function createJobs(options: JobsOptions): Jobs {
     // Its worker stopped during the last attempt (the lease ran out): that attempt counts.
     if (job.attempts > job.max_attempts) {
       const error = new Error("The worker running the last attempt stopped before finishing.");
-      record(await fail(job, handler, error, true));
+      record(await fail(job, handler, error, true), error);
       await runExhausted(job.payload, error);
       return;
     }
@@ -1403,7 +1518,7 @@ export function createJobs(options: JobsOptions): Jobs {
           "invalid_argument",
           `Invalid payload: ${checked.message}`,
         );
-        record(await fail(job, handler, error, true));
+        record(await fail(job, handler, error, true), error);
         await runExhausted(job.payload, error);
         return;
       }
@@ -1449,14 +1564,16 @@ export function createJobs(options: JobsOptions): Jobs {
         result = await Promise.race([running, aborted]);
       } catch (error) {
         const outcome = await fail(job, handler, error, false);
-        record(outcome);
+        record(outcome, error);
         if (outcome === "failed") await runExhausted(payload, error);
         return;
       }
       // The handler succeeded. Nothing after this counts as a failed attempt: retrying would
       // repeat its side effects, and onExhausted would report work that was done.
-      if (await completeSucceeded(job, handler, result)) counters.completed++;
-      else record("lost");
+      if (await completeSucceeded(job, handler, result)) {
+        counters.completed++;
+        span.set({ "groundwork.job.outcome": "completed" });
+      } else record("lost");
     } finally {
       clearTimeout(timer);
       clearInterval(heartbeat);

@@ -1,6 +1,7 @@
 // Type-checked in the smoke project with several TypeScript versions, never run. Each expected
 // error below becomes a build failure if the types it guards collapse to `any`.
 
+import * as otel from "@opentelemetry/api";
 import {
   createGroundwork,
   type Duration,
@@ -9,12 +10,18 @@ import {
   type GroundworkErrorCode,
   isGroundworkError,
   type Logger,
+  type OpenTelemetryApi,
   type PreviousSecretsSource,
 } from "@vantedev/groundwork";
 import { createApiKeys, type VerifyResult } from "@vantedev/groundwork/api-keys";
 import { type AuditEntry, createAuditLog, diff } from "@vantedev/groundwork/audit";
 import { type BurstHit, createBursts } from "@vantedev/groundwork/bursts";
-import { type CounterRank, type Counters, createCounters } from "@vantedev/groundwork/counters";
+import {
+  type CounterRank,
+  type Counters,
+  createCounters,
+  type QuotaResult,
+} from "@vantedev/groundwork/counters";
 import { createHttpHelpers } from "@vantedev/groundwork/http";
 import { createIdempotency, type Jsonify, type RunResult } from "@vantedev/groundwork/idempotency";
 import {
@@ -369,6 +376,18 @@ const earned = counterStore.counter({
 });
 const dayTotal: Promise<number> = earned.add("guild:1:user:2", 250, { tx: jsDb });
 const board: Promise<CounterRank[]> = earned.top({ prefix: "guild:1:", limit: 10 });
+const quota: Promise<QuotaResult> = earned.consume("org_1", { limit: 100, amount: 2, tx: jsDb });
+const resetsAt: Promise<Date | null> = earned
+  .usage("org_1", { limit: 100 })
+  .then((u) => u.resetsAt);
+// @ts-expect-error a quota needs its limit
+earned.consume("org_1", { amount: 1 });
+
+// OpenTelemetry: the app's own @opentelemetry/api module fits, and nothing else does.
+const traces: OpenTelemetryApi = otel;
+createJobs({ db: jsDb, table: jobsTable, schedulesTable: jobSchedules, opentelemetry: otel });
+// @ts-expect-error not the API module
+createJobs({ db: jsDb, table: jobsTable, schedulesTable: jobSchedules, opentelemetry: {} });
 // @ts-expect-error not a period
 counterStore.counter({ name: "x", period: "year" });
 
@@ -466,5 +485,5 @@ const fromGw: [Counters, Settings, Locks, Tokens] = [
 
 void [window, noUnit, code, opsName, result, retry, recorded, page, verified, worked, maybeSubject];
 void [dayTotal, board, prefix, locale, raid, sent, hook, fromGw, rebuilt, held];
-void [issuedReset, resetEmail, attemptsLeft];
+void [issuedReset, resetEmail, attemptsLeft, quota, resetsAt, traces];
 void [ran, asDate, handled, config, typedParams, cron, ip, batch];

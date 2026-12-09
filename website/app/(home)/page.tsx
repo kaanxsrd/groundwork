@@ -102,9 +102,9 @@ const MODULES: { icon: LucideIcon; title: string; href: string; text: string }[]
   },
   {
     icon: ChartColumn,
-    title: "Counters",
+    title: "Counters and quotas",
     href: "/docs/counters",
-    text: "Numbers per subject in hour, day, week or month buckets in a time zone, with series for charts and leaderboards.",
+    text: "Numbers per subject in hour, day, week or month buckets in a time zone, for charts and leaderboards, and quotas that never go past their limit.",
   },
   {
     icon: SlidersHorizontal,
@@ -175,14 +175,14 @@ function Hero() {
       <div className="mx-auto grid max-w-6xl grid-cols-1 items-center gap-14 px-6 pt-16 pb-20 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] lg:pt-28">
         <div className="animate-rise">
           <Link
-            href="/docs/tokens"
+            href="/docs/tracing"
             className="group mb-6 inline-flex items-center gap-2 rounded-full border bg-fd-card/70 py-1 pr-3 pl-1 text-xs backdrop-blur transition-colors hover:border-fd-primary/50"
           >
             <span className="rounded-full bg-fd-primary px-2 py-0.5 font-medium font-mono text-fd-primary-foreground">
               v{version}
             </span>
             <span className="text-fd-muted-foreground">
-              One-time tokens and codes for links and sign-ins
+              OpenTelemetry tracing, and quotas on counters
             </span>
             <ArrowRight className="group-hover:translate-x-0.5 size-3 text-fd-muted-foreground transition-transform" />
           </Link>

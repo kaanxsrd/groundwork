@@ -580,6 +580,12 @@ Called after every change to a key, in its transaction. `createGroundwork` uses 
 
 `void` \| `Promise`\<`void`\>
 
+##### opentelemetry?
+
+> `readonly` `optional` **opentelemetry?**: [`OpenTelemetryApi`](../groundwork.md#opentelemetryapi)
+
+Your `@opentelemetry/api` (`import * as otel from "@opentelemetry/api"`), to trace each `verify`. Defaults to no tracing.
+
 ##### previousSecrets?
 
 > `readonly` `optional` **previousSecrets?**: [`PreviousSecretsSource`](../groundwork.md#previoussecretssource)

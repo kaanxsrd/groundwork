@@ -247,6 +247,10 @@ Schedule pruning yourself, for example:
 gw.jobs.schedule("jobs.prune", { every: "1d" }, () => gw.jobs.prune({ completedOlderThan: "7d", failedOlderThan: "30d" }));
 ```
 
+## Tracing
+
+With `opentelemetry` set, each enqueue and each run is a span, and a run continues the trace of the request that enqueued it. See [Tracing with OpenTelemetry](tracing.md).
+
 ## Drivers
 
 Every statement the worker runs (claim, renew, complete, fail, tick) is a single statement. It doesn't rely on interactive transactions, and enqueueing in a transaction uses yours. CI tests the `postgres` and `pg` drivers and `Bun.SQL`.

@@ -16,6 +16,7 @@ import { GroundworkError } from "../internal/errors.ts";
 import { consoleLogger, createOnceLogger, type Logger } from "../internal/logger.ts";
 import { afterCondition, newestFirst } from "../internal/page.ts";
 import { assertTableColumns } from "../internal/table.ts";
+import { createTelemetry, type OpenTelemetryApi, traced } from "../internal/telemetry.ts";
 import { storable, storableId } from "../internal/text.ts";
 import type { RateLimiter, RateLimitResult, RateLimitRule } from "../rate-limit/types.ts";
 import { API_KEY_COLUMNS, type ApiKeysTable } from "../schema/api-keys.ts";
@@ -94,6 +95,8 @@ export interface ApiKeysOptions<TScopes extends Record<string, string>> {
   readonly clock?: Clock | undefined;
   /** Defaults to `console` (warnings and errors only). */
   readonly logger?: Logger | undefined;
+  /** Your `@opentelemetry/api` (`import * as otel from "@opentelemetry/api"`), to trace each `verify`. Defaults to no tracing. */
+  readonly opentelemetry?: OpenTelemetryApi | undefined;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -195,6 +198,7 @@ export function createApiKeys<const TScopes extends Record<string, string>>(
   const subkey = lazySubkey(options.secret, "api-keys");
   const previousSubkeys = lazyPreviousSubkeys(options.previousSecrets, "api-keys");
   const logger = createOnceLogger(options.logger ?? consoleLogger);
+  const telemetry = createTelemetry(options.opentelemetry);
   const waitUntil =
     options.waitUntil ??
     ((promise: Promise<unknown>) => {
@@ -916,5 +920,18 @@ export function createApiKeys<const TScopes extends Record<string, string>>(
       return scopeRules.missing(key.scopes, scopes) as TScope[];
     },
   };
-  return apiKeys;
+  if (!telemetry.enabled) return apiKeys;
+  return {
+    ...apiKeys,
+    verify: traced(telemetry, "groundwork.api_key.verify", apiKeys.verify, {
+      result: (result) =>
+        result.ok
+          ? { "groundwork.api_key.ok": true, "groundwork.api_key.id": result.key.id }
+          : {
+              "groundwork.api_key.ok": false,
+              "groundwork.api_key.reason": result.reason,
+              ...(result.key ? { "groundwork.api_key.id": result.key.id } : {}),
+            },
+    }),
+  };
 }
