@@ -1,5 +1,30 @@
 # @vantedev/groundwork
 
+## 1.7.0
+
+### Minor Changes
+
+- 430e527: **Quotas on counters:** `consume(subject, { limit, amount, tx })` counts a use only if the bucket's total stays within `limit`, in one statement, so uses at the same moment never get past it. It returns `{ allowed, used, limit, remaining, resetsAt }`, where `resetsAt` is when the bucket ends in the counter's time zone. `usage(subject, { limit })` gives the same without counting.
+  
+  ```ts
+  const generations = gw.counters.counter({ name: "ai.generations", period: "month" });
+  const quota = await generations.consume(org.id, { limit: PLANS[org.plan].generations });
+  if (!quota.allowed) return Response.json({ resetsAt: quota.resetsAt }, { status: 429 });
+  ```
+- 430e527: **Tracing with OpenTelemetry.** Pass your `@opentelemetry/api`, and groundwork records spans in your app's traces:
+  
+  ```ts
+  import * as otel from "@opentelemetry/api";
+  
+  const gw = createGroundwork({ db, tables, secret, opentelemetry: otel });
+  ```
+  
+  - Jobs: an `enqueue <type>` producer span per `enqueue()` or `enqueueMany()`, and a `process <type>` consumer span per attempt, with OpenTelemetry's messaging attributes and the outcome. A run continues the trace of the request that enqueued it, through a new nullable `trace_context` column on `jobs`; until the migration adds it, jobs work as before and runs start traces of their own.
+  - `groundwork.rate_limit.check`, `groundwork.api_key.verify`, `groundwork.idempotency.handle` and `.run`, `groundwork.lock.run` and `.acquire`, and `groundwork.token.consume`, `.check` and `groundwork.code.consume`, with what happened as attributes. Spans never carry secrets, keys, tokens, codes or rate-limit subjects.
+  - groundwork doesn't depend on OpenTelemetry: it uses the module you pass. Each `create*` function takes the same option.
+  
+  See [the tracing guide](https://groundwork.vante.app/docs/tracing).
+
 ## 1.6.0
 
 ### Minor Changes
