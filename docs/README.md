@@ -2,7 +2,7 @@
 
 - [Core concepts](core-concepts.md): durations, the app secret, errors, logging and clocks. Shared by every module.
 - [Table factories](schema.md): putting groundwork's tables in your Drizzle schema.
-- [The CLI](cli.md): generators for jobs, routes, features and your own templates, a setup check, and the queue, audit log and API keys from a terminal or a live dashboard.
+- [The CLI](cli.md): generators for jobs, routes, features and your own templates, a setup check, and the queue, audit log, API keys and locks from a terminal or a live dashboard.
 - [Rate limiting](rate-limiting.md): fixed windows, token buckets, headers, failure modes, Redis.
 - [Audit log](audit.md): recording in transactions, diffs, redaction, querying, retention, tamper resistance.
 - [API keys](api-keys.md): key format, scopes, verification, rotation, allowlists, per-key limits, migration from vante.app.
@@ -12,6 +12,7 @@
 - [Settings](settings.md): settings per guild, user or team over defaults, checked against a schema, changed by merging patches, every change audited.
 - [Burst detection](bursts.md): trips when enough different members hit a scope within a window, such as a raid, with exactly one alert per trip.
 - [Distributed locks](locks.md): one holder per name across every process, with leases that free a crashed holder's locks and fencing tokens for safe writes.
+- [One-time tokens and codes](tokens.md): password reset links, invites, magic links and email codes, stored as HMACs, used at most as often as allowed, with a cap on wrong guesses.
 - [Webhooks](webhooks.md): signed outbound webhooks the Standard Webhooks way, queued in your transaction and retried for a day, with `verifyWebhook` for receivers.
 - [Next.js route helpers](next.md): `withApiKey`, `withRateLimit`, `withIdempotency`, a cron route for jobs, and the client's IP.
 - [HTTP helpers for any server](http.md): the same wrappers for `Bun.serve`, Deno, Hono and tRPC.

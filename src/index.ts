@@ -64,9 +64,12 @@ import type { JobSchedulesTable, JobsTable } from "./schema/jobs.ts";
 import { LOCK_COLUMNS, type LocksTable } from "./schema/locks.ts";
 import type { RateLimitsTable } from "./schema/rate-limits.ts";
 import { SETTINGS_COLUMNS, type SettingsTable } from "./schema/settings.ts";
+import { TOKEN_COLUMNS, type TokensTable } from "./schema/tokens.ts";
 import { settingsAuditEvent } from "./settings/audit.ts";
 import { createSettings } from "./settings/settings.ts";
 import type { Settings, SettingsChange } from "./settings/types.ts";
+import { createTokens } from "./tokens/tokens.ts";
+import type { Tokens } from "./tokens/types.ts";
 import type { Webhooks, WebhooksOptions } from "./webhooks/types.ts";
 import { createWebhooks } from "./webhooks/webhooks.ts";
 
@@ -112,6 +115,8 @@ export interface GroundworkOptions<
     readonly bursts?: BurstsTable | object | undefined;
     /** Added in 1.5, the same way. */
     readonly locks?: LocksTable | object | undefined;
+    /** Added in 1.6, the same way. */
+    readonly tokens?: TokensTable | object | undefined;
   };
   /**
    * At least 32 bytes. Changing it invalidates every API key and resets every rate limit. Reusing
@@ -217,6 +222,11 @@ export interface GroundworkOptions<
          * `true`.
          */
         readonly locksCleanup?: boolean | undefined;
+        /**
+         * Schedules `gw.tokens.cleanup()` every hour when the tokens table is set up. Defaults to
+         * `true`.
+         */
+        readonly tokensCleanup?: boolean | undefined;
       }
     | undefined;
   /**
@@ -272,6 +282,11 @@ export interface Groundwork<
    * lock when its holder crashes.
    */
   readonly locks: Locks;
+  /**
+   * One-time tokens for links (password resets, invites, magic links) and short codes to type,
+   * stored as HMACs and used at most as often as allowed.
+   */
+  readonly tokens: Tokens;
   /** Signed outbound webhooks, queued as jobs and retried with backoff. Needs `webhooks` options. */
   readonly webhooks: Webhooks;
 }
@@ -474,6 +489,12 @@ export function createGroundwork<
         deleted: await held.cleanup(),
       }));
     }
+    if (config.tokensCleanup !== false && hasTableColumns(tables.tokens, TOKEN_COLUMNS)) {
+      const issued = getTokens();
+      created.schedule("groundwork.tokens-cleanup", { every: "1h" }, async () => ({
+        deleted: await issued.cleanup(),
+      }));
+    }
     if (options.webhooks !== undefined) {
       webhooks = createWebhooks({ ...options.webhooks, jobs: created, clock, logger });
     }
@@ -509,6 +530,14 @@ export function createGroundwork<
     const table = addedTable<LocksTable>(tables.locks, LOCK_COLUMNS, "locks", "locks");
     locks = createLocks({ db, table, clock, logger });
     return locks;
+  }
+
+  let tokens: Tokens | undefined;
+  function getTokens(): Tokens {
+    if (tokens) return tokens;
+    const table = addedTable<TokensTable>(tables.tokens, TOKEN_COLUMNS, "tokens", "tokens");
+    tokens = createTokens({ ...shared, ...previous, db, table });
+    return tokens;
   }
 
   let settings: Settings | undefined;
@@ -609,6 +638,9 @@ export function createGroundwork<
     },
     get locks() {
       return getLocks();
+    },
+    get tokens() {
+      return getTokens();
     },
     get webhooks() {
       return getWebhooks();

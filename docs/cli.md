@@ -1,6 +1,6 @@
 # The groundwork CLI
 
-The package comes with a `groundwork` command. It generates the files you'd otherwise copy from these docs (jobs, schedules, routes, feature folders, tables), runs your project's own templates, checks the setup from the env to the tables, and lets you work the queue, the audit log and API keys from a terminal or a live dashboard.
+The package comes with a `groundwork` command. It generates the files you'd otherwise copy from these docs (jobs, schedules, routes, feature folders, tables), runs your project's own templates, checks the setup from the env to the tables, and lets you work the queue, the audit log, API keys and locks from a terminal, and watch most of it in a live dashboard.
 
 ```sh
 npx @vantedev/groundwork            # a menu of the common things to do
@@ -225,6 +225,17 @@ groundwork keys revoke <id> --reason "leaked in a log"
 ```
 
 `create` prints the key once: it's stored as an HMAC and can't be shown again. Keys made here work in your app as long as the CLI has the same secret and namespace, and each change is recorded in the audit log as the app records it, with the CLI as the actor. Without the rate limits table, a new key gets no per-key limit.
+
+## Locks
+
+```sh
+groundwork locks                                  # who holds which lock, and until when
+groundwork locks --all                            # with the ones nobody holds any more
+groundwork locks show reports.rebuild
+groundwork locks release reports.rebuild          # free it, whoever holds it
+```
+
+`release` is for a holder that's stuck but still renewing its lease. One that crashed frees its locks by itself when the lease runs out. The holder only finds out at its next renewal, so it may go on writing for a moment: [fencing tokens](locks.md#fencing-tokens) cover that. It asks first, unless `--yes` or `--json` is given.
 
 ## The dashboard
 

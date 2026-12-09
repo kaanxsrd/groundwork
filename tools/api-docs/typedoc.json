@@ -15,6 +15,7 @@
     "../../src/settings/index.ts",
     "../../src/bursts/index.ts",
     "../../src/locks/index.ts",
+    "../../src/tokens/index.ts",
     "../../src/webhooks/index.ts",
     "../../src/testing/index.ts"
   ],

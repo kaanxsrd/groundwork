@@ -35,6 +35,13 @@ import { groundworkTables } from "@vantedev/groundwork/schema";
 import { createSettings, type Settings } from "@vantedev/groundwork/settings";
 import { createTestClock } from "@vantedev/groundwork/testing";
 import {
+  type CodeResult,
+  createTokens,
+  type IssuedToken,
+  type TokenResult,
+  type Tokens,
+} from "@vantedev/groundwork/tokens";
+import {
   createWebhooks,
   generateWebhookSecret,
   verifyWebhook,
@@ -410,6 +417,27 @@ const held: Promise<Lock | null> = locks.acquire("reports.rebuild", { ttl: "1m" 
 // @ts-expect-error ttl is a Duration such as "30s"
 locks.acquire("reports.rebuild", { ttl: 30 });
 
+// Tokens: data is typed by the definition, and a result says why it failed.
+const { tokens: tokensTable } = groundworkTables();
+const tokens = createTokens({ db: jsDb, table: tokensTable, secret });
+const passwordReset = tokens.define<{ email: string }>("password-reset", { expiresIn: "1h" });
+const issuedReset: Promise<IssuedToken> = passwordReset.issue("user-1", {
+  data: { email: "a@b.c" },
+});
+// @ts-expect-error data must match the definition
+passwordReset.issue("user-1", { data: { mail: "a@b.c" } });
+const resetEmail: Promise<string | null> = passwordReset
+  .consume("token", { tx: jsDb })
+  .then((result: TokenResult<{ email: string }>) =>
+    result.ok ? (result.data?.email ?? null) : result.reason,
+  );
+const verifyCode = tokens.defineCode("email.verify", { length: 6, alphabet: "digits" });
+const attemptsLeft: Promise<number> = verifyCode
+  .consume("a@b.c", "123456")
+  .then((result: CodeResult<unknown>) => (result.ok ? 0 : result.attemptsLeft));
+// @ts-expect-error a code's alphabet is "digits" or "alphanumeric"
+tokens.defineCode("email.other", { alphabet: "hex" });
+
 const webhooks = createWebhooks({
   jobs,
   resolve: async (id) => ({ url: `https://x.test/${id}`, secret: generateWebhookSecret() }),
@@ -429,12 +457,14 @@ const everything = createGroundwork({
   secret,
   webhooks: { resolve: () => null },
 });
-const fromGw: [Counters, Settings, Locks] = [
+const fromGw: [Counters, Settings, Locks, Tokens] = [
   everything.counters,
   everything.settings,
   everything.locks,
+  everything.tokens,
 ];
 
 void [window, noUnit, code, opsName, result, retry, recorded, page, verified, worked, maybeSubject];
 void [dayTotal, board, prefix, locale, raid, sent, hook, fromGw, rebuilt, held];
+void [issuedReset, resetEmail, attemptsLeft];
 void [ran, asDate, handled, config, typedParams, cron, ip, batch];

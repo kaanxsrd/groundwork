@@ -28,7 +28,7 @@ Two things are deliberately missing:
 
 ## The app secret
 
-Modules that hash things (rate-limit subjects, API keys, idempotency fingerprints) need one app secret of at least 32 bytes:
+Modules that hash things (rate-limit subjects, API keys, idempotency fingerprints, one-time tokens) need one app secret of at least 32 bytes:
 
 ```sh
 openssl rand -base64 32
@@ -70,6 +70,7 @@ const gw = createGroundwork({
 | --- | --- |
 | API keys | Keys stored under a previous secret still verify, and move to the new secret the first time they're used. New keys use the new secret. |
 | Idempotency keys | Keys stored under a previous secret are still answered (replayed, or a 409 or 422) until they expire, so a retry that straddles the change doesn't run twice. While `previousSecrets` is set, each new key is stored under every secret, so instances on either side of a rollout see each other's requests, even two copies that arrive at the same moment. |
+| One-time tokens and codes | Ones issued under a previous secret keep working until they expire. New ones use the new secret. |
 | Rate limits | Start over. Counts aren't worth carrying across. |
 | Audit log, jobs | Don't use the secret. |
 
@@ -83,6 +84,7 @@ While the second deploy rolls out, rate-limit counts are split between the two s
 **Drop the old secret** once nothing is stored under it:
 
 - Idempotency keys: once your longest `ttl` (24 hours by default) has passed since step 2 finished.
+- One-time tokens and codes: once your longest `expiresIn` has passed since step 2 finished.
 - API keys: a key moves to the new secret only when it's used, and that use is always recorded in `last_used_at`. A key rotated before the change is the exception: while its grace period lasts, a use of the old key moves nothing, so only a use after the grace period proves the new key moved. These keys still need the old secret:
 
   ```sql
@@ -97,7 +99,7 @@ While the second deploy rolls out, rate-limit counts are split between the two s
 
 A previous secret still verifies keys, so keep it as secret as the current one until it's dropped.
 
-What a leaked secret exposes: with a copy of the database as well, someone could check guesses of rate-limit subjects (an IP address, an email address) and request bodies against the stored hashes. It can't produce an API key, because keys are random and the secret only maps a key to its stored hash.
+What a leaked secret exposes: with a copy of the database as well, someone could check guesses of rate-limit subjects (an IP address, an email address) and request bodies against the stored hashes, and work out a short code that still works from its hash. It can't produce an API key or a link token, because those are random and long, and the secret only maps one to its stored hash.
 
 ## Errors
 

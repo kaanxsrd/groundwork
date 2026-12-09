@@ -153,6 +153,10 @@ Every groundwork table. Each module's table is added here as the module lands.
 
 > `readonly` **settings**: [`SettingsTable`](#settingstable)\<`TSchema`\>
 
+##### tokens
+
+> `readonly` **tokens**: [`TokensTable`](#tokenstable)\<`TSchema`\>
+
 ***
 
 ### IdempotencyKeysTable
@@ -226,6 +230,20 @@ The rate-limit table, as returned by `groundworkTables()`.
 > **SettingsTable**\<`TSchema`\> = `ReturnType`\<*typeof* `buildSettingsTable`\>
 
 The settings table, as returned by `groundworkTables()`.
+
+#### Type Parameters
+
+##### TSchema
+
+`TSchema` *extends* `string` \| `undefined` = `string` \| `undefined`
+
+***
+
+### TokensTable
+
+> **TokensTable**\<`TSchema`\> = `ReturnType`\<*typeof* `buildTokensTable`\>
+
+The tokens table, as returned by `groundworkTables()`.
 
 #### Type Parameters
 

@@ -137,7 +137,7 @@ npx drizzle-kit generate
 npx drizzle-kit migrate
 ```
 
-Export only the tables you use. `counters`, `settings`, `bursts` and `locks` come from the same call when you add [counters](docs/counters.md), [settings](docs/settings.md), [burst detection](docs/bursts.md) or [locks](docs/locks.md). If your schema already has an export with one of those names, rename groundwork's (`const { settings: gwSettings } = groundworkTables()`) and pass `tables: { ...tables, settings: gwSettings }`.
+Export only the tables you use. `counters`, `settings`, `bursts`, `locks` and `tokens` come from the same call when you add [counters](docs/counters.md), [settings](docs/settings.md), [burst detection](docs/bursts.md), [locks](docs/locks.md) or [one-time tokens](docs/tokens.md). If your schema already has an export with one of those names, rename groundwork's (`const { settings: gwSettings } = groundworkTables()`) and pass `tables: { ...tables, settings: gwSettings }`.
 
 **2. Create one instance** with your own names. Audit actions, API-key scopes and job payloads are typed from here on.
 
@@ -284,6 +284,19 @@ if (!outcome.acquired) return Response.json({ running: true }, { status: 409 });
 
 One holder per name across every process. `run()` renews the lease while the function runs and aborts its `signal` if the lock is lost; a crashed holder's lock frees itself when its lease ends. Each acquisition gets a higher fencing token, for writes that must never come from a holder that lost the lock. [Docs](docs/locks.md)
 
+### One-time tokens and codes
+
+```ts
+const passwordReset = gw.tokens.define<{ email: string }>("password-reset", { expiresIn: "1h" });
+const { token } = await passwordReset.issue(user.id, { data: { email: user.email } }); // put it in a link
+const result = await passwordReset.consume(token); // { ok: true, subject, data } or { ok: false, reason: "expired" }
+
+const emailCode = gw.tokens.defineCode("email.verify"); // six digits, ten minutes, five tries
+const checked = await emailCode.consume(email, typedCode); // reason "wrong_code" leaves attemptsLeft
+```
+
+For password resets, email changes, invites, magic links and codes a person types. Only an HMAC of each token is stored. A token works at most `maxUses` times, even when used at the same moment, and can be used inside your transaction so it only counts if the transaction commits. A code only works with its subject, and stops working after `maxAttempts` wrong guesses. [Docs](docs/tokens.md)
+
 ### Idempotency keys
 
 ```ts
@@ -341,7 +354,7 @@ The guides are also at **[groundwork.vante.app](https://groundwork.vante.app)**,
 | --- | --- |
 | [Core concepts](docs/core-concepts.md) | Durations, the app secret and rotating it, errors, logging and clocks |
 | [Table factories](docs/schema.md) | Putting groundwork's tables in your schema, column by column |
-| [The CLI](docs/cli.md) | Generators, your own templates, `doctor`, jobs, audit and keys from a terminal, the live dashboard |
+| [The CLI](docs/cli.md) | Generators, your own templates, `doctor`, jobs, audit, keys and locks from a terminal, the live dashboard |
 | [Rate limiting](docs/rate-limiting.md) | Algorithms, headers, failure modes, Redis |
 | [Audit log](docs/audit.md) | Recording in transactions, diffs, redaction, querying, retention |
 | [API keys](docs/api-keys.md) | Key format, scopes, verification, rotation, allowlists, per-key limits |
@@ -351,6 +364,7 @@ The guides are also at **[groundwork.vante.app](https://groundwork.vante.app)**,
 | [Settings](docs/settings.md) | Per-scope settings over defaults, patches, versions, audit |
 | [Burst detection](docs/bursts.md) | Raids and other bursts of different members, one alert per trip |
 | [Distributed locks](docs/locks.md) | One holder per name across processes, leases, fencing tokens |
+| [One-time tokens](docs/tokens.md) | Reset links, invites, magic links and email codes, wrong-guess limits |
 | [Webhooks](docs/webhooks.md) | Signed outbound webhooks, retries, failures, SSRF, receiving |
 | [Next.js helpers](docs/next.md) | Route wrappers, the jobs cron route, client IPs |
 | [HTTP helpers](docs/http.md) | The same wrappers for `Bun.serve`, Deno, Hono and tRPC |

@@ -24,9 +24,14 @@ export type SecretSource = Secret | (() => Secret);
 export type PreviousSecretsSource = readonly Secret[] | (() => readonly Secret[]);
 
 /** What a derived subkey is used for. Each module gets its own key, so one can never stand in for another. */
-export type KeyPurpose = "rate-limit" | "api-keys" | "idempotency";
+export type KeyPurpose = "rate-limit" | "api-keys" | "idempotency" | "tokens";
 
-export const KEY_PURPOSES: readonly KeyPurpose[] = ["rate-limit", "api-keys", "idempotency"];
+export const KEY_PURPOSES: readonly KeyPurpose[] = [
+  "rate-limit",
+  "api-keys",
+  "idempotency",
+  "tokens",
+];
 
 /** 256 bits. Generate one with `openssl rand -base64 32`. */
 export const MIN_SECRET_BYTES = 32;

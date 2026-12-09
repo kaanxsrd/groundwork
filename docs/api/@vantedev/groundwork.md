@@ -439,6 +439,13 @@ lock when its holder crashes.
 Settings per scope over defaults, changed by merging patches. Changes are recorded in the
 audit log when `audit.actions` includes `"settings.update"`.
 
+##### tokens
+
+> `readonly` **tokens**: [`Tokens`](groundwork/tokens.md#tokens)
+
+One-time tokens for links (password resets, invites, magic links) and short codes to type,
+stored as HMACs and used at most as often as allowed.
+
 ##### webhooks
 
 > `readonly` **webhooks**: [`Webhooks`](groundwork/webhooks.md#webhooks)
@@ -674,6 +681,13 @@ instead of at their next poll; see `JobsOptions.notify`. Defaults to `false`.
 Schedules `gw.rateLimit.cleanup()` every hour when rate limiting is set up. Defaults to
 `true`.
 
+###### tokensCleanup?
+
+> `readonly` `optional` **tokensCleanup?**: `boolean`
+
+Schedules `gw.tokens.cleanup()` every hour when the tokens table is set up. Defaults to
+`true`.
+
 ###### workerId?
 
 > `readonly` `optional` **workerId?**: `string`
@@ -812,6 +826,12 @@ Added in 1.5, the same way.
 ###### settings?
 
 > `readonly` `optional` **settings?**: `object` \| [`SettingsTable`](groundwork/schema.md#settingstable)
+
+###### tokens?
+
+> `readonly` `optional` **tokens?**: `object` \| [`TokensTable`](groundwork/schema.md#tokenstable)
+
+Added in 1.6, the same way.
 
 ##### webhooks?
 
