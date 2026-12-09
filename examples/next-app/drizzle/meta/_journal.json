@@ -22,6 +22,13 @@
       "when": 1796031022658,
       "tag": "0002_job_progress",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796807568641,
+      "tag": "0003_locks_and_concurrency",
+      "breakpoints": true
     }
   ]
 }
