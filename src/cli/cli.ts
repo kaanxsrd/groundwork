@@ -15,6 +15,7 @@ import { doctor } from "./commands/doctor.ts";
 import { init } from "./commands/init.ts";
 import { jobs, schedules } from "./commands/jobs.ts";
 import { keys, secret } from "./commands/keys.ts";
+import { locks } from "./commands/locks.ts";
 import { make, templates } from "./commands/make.ts";
 import { loadConfig } from "./config.ts";
 import { type Context, createContext, packageVersion } from "./context.ts";
@@ -111,6 +112,7 @@ export const ROOT: Command = {
     schedules,
     audit,
     keys,
+    locks,
     ui,
     init,
     doctor,

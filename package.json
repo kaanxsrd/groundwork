@@ -79,6 +79,10 @@
       "types": "./dist/locks/index.d.ts",
       "default": "./dist/locks/index.js"
     },
+    "./tokens": {
+      "types": "./dist/tokens/index.d.ts",
+      "default": "./dist/tokens/index.js"
+    },
     "./webhooks": {
       "types": "./dist/webhooks/index.d.ts",
       "default": "./dist/webhooks/index.js"

@@ -45,7 +45,7 @@ describe("deriveSubkey", () => {
   });
 
   test("never changes (it is part of the storage format)", () => {
-    // If this fails, every stored API key hash and rate-limit key would stop matching.
+    // If this fails, every stored API key hash, rate-limit key and token would stop matching.
     expect(deriveSubkey(SECRET, "rate-limit").toString("hex")).toBe(
       "1e4317f5d190e98831783b8bcd0c6fa469c6c2a71f0d9806234022279d9775f2",
     );
@@ -54,6 +54,9 @@ describe("deriveSubkey", () => {
     );
     expect(deriveSubkey(SECRET, "idempotency").toString("hex")).toBe(
       "6de648205097ef075acea06627c5f4b51f231240f5cf621a13e12e172ca46200",
+    );
+    expect(deriveSubkey(SECRET, "tokens").toString("hex")).toBe(
+      "ab2e00e8bc58a412540b50562fea75ec4c4d543d184ba889aeef40d0c0acb532",
     );
   });
 

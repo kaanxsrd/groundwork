@@ -31,6 +31,7 @@ import {
 import { buildLocksTable, type LocksTable } from "./locks.ts";
 import { buildRateLimitsTable, type RateLimitsTable } from "./rate-limits.ts";
 import { buildSettingsTable, type SettingsTable } from "./settings.ts";
+import { buildTokensTable, type TokensTable } from "./tokens.ts";
 
 export type {
   ApiKeysTable,
@@ -43,6 +44,7 @@ export type {
   LocksTable,
   RateLimitsTable,
   SettingsTable,
+  TokensTable,
 };
 export { DEFAULT_PREFIX };
 
@@ -72,6 +74,7 @@ export type GroundworkTables<TSchema extends string | undefined = undefined> = {
   readonly settings: SettingsTable<TSchema>;
   readonly bursts: BurstsTable<TSchema>;
   readonly locks: LocksTable<TSchema>;
+  readonly tokens: TokensTable<TSchema>;
 } & (TSchema extends string
   ? {
       /** The Postgres schema. Export it too, or drizzle-kit won't generate `CREATE SCHEMA`. */
@@ -102,6 +105,7 @@ export function groundworkTables<const TSchema extends string | undefined = unde
     settings: buildSettingsTable(factory),
     bursts: buildBurstsTable(factory),
     locks: buildLocksTable(factory),
+    tokens: buildTokensTable(factory),
   };
   return (
     factory.pgSchema === undefined ? tables : { ...tables, schema: factory.pgSchema }

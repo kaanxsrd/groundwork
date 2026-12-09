@@ -101,7 +101,7 @@ try {
   });
   await sync.enqueueMany([{ payload: { guild: "1" } }, { payload: { guild: "1" } }]);
   const summary = await gw.jobs.runOnce();
-  assert.equal(summary.completed, 8, "the three jobs and the five cleanup ticks");
+  assert.equal(summary.completed, 9, "the three jobs and the six cleanup ticks");
   assert.deepEqual(ran, ["node"]);
   assert.equal(mostSyncing, 1, "jobs that share a concurrency key ran one at a time");
   const health = await gw.jobs.health();
@@ -112,6 +112,7 @@ try {
     "groundwork.idempotency-cleanup",
     "groundwork.locks-cleanup",
     "groundwork.rate-limit-cleanup",
+    "groundwork.tokens-cleanup",
   ]);
 
   // Idempotency and the route helpers: a retry replays, through groundwork/next as an app uses it.
@@ -179,6 +180,17 @@ try {
   assert.equal(rebuilt.acquired, true);
   assert.equal((await gw.locks.get("smoke.rebuild")).token, rebuilt.value, "the fencing token");
   assert.equal((await gw.locks.get("smoke.rebuild")).held, false);
+
+  // Tokens: a link token works once; a code works with its subject, and wrong guesses count.
+  const reset = gw.tokens.define("smoke.reset", { expiresIn: "1h" });
+  const { token } = await reset.issue("user-1", { data: { email: "ana@example.com" } });
+  assert.deepEqual((await reset.consume(token)).data, { email: "ana@example.com" });
+  assert.equal((await reset.consume(token)).reason, "used");
+  const emailCode = gw.tokens.defineCode("smoke.verify", { maxAttempts: 3 });
+  const { code } = await emailCode.issue("ana@example.com");
+  const wrongCode = code === "000000" ? "111111" : "000000";
+  assert.equal((await emailCode.consume("ana@example.com", wrongCode)).attemptsLeft, 2);
+  assert.equal((await emailCode.consume("ana@example.com", code)).ok, true);
 
   // Webhooks: delivered by Node's own fetch to a local server, which verifies them.
   const { createServer } = await import("node:http");

@@ -1,4 +1,4 @@
-// The CLI's ops commands against a real database: doctor, jobs, schedules, audit and keys.
+// The CLI's ops commands against a real database: doctor, jobs, schedules, audit, keys and locks.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -6,7 +6,8 @@ import { sql } from "drizzle-orm";
 import { runCli } from "../../src/cli/cli.ts";
 import { setColors } from "../../src/cli/terminal.ts";
 import { createGroundwork } from "../../src/index.ts";
-import { apiKeys, auditLog, jobSchedules, jobs, rateLimits } from "../fixtures/schema.ts";
+import { createLocks } from "../../src/locks/locks.ts";
+import { apiKeys, auditLog, jobSchedules, jobs, locks, rateLimits } from "../fixtures/schema.ts";
 import { useTestDatabase } from "../support/database.ts";
 import { TEST_SECRET } from "../support/rate-limit-conformance.ts";
 
@@ -233,6 +234,56 @@ describe("groundwork keys and audit", () => {
     } finally {
       process.env[SECRET_VAR] = saved;
     }
+  });
+});
+
+describe("groundwork locks", () => {
+  test("lists held locks, shows one, and frees it so the next holder can take it", async () => {
+    const app = createLocks({ db: database.current.db, table: locks, owner: "worker-7" });
+    const name = `cli.lock.${process.pid}.${Date.now()}`;
+    const held = await app.acquire(name, { ttl: "5m" });
+    expect(held).not.toBeNull();
+
+    const listed = await json<{ name: string; owner: string; held: boolean }[]>("locks");
+    expect(listed.find((lock) => lock.name === name)).toMatchObject({
+      owner: "worker-7",
+      held: true,
+    });
+    const text = await cli("locks", "list");
+    expect(text.code).toBe(0);
+    expect(text.out).toContain(name);
+    expect(text.out).toContain("worker-7");
+
+    expect(await json<{ token: number }>("locks", "show", name)).toMatchObject({
+      name,
+      token: held?.token,
+    });
+    expect(await json("locks", "release", name)).toMatchObject({
+      name,
+      released: true,
+      owner: "worker-7",
+    });
+    expect(await held?.extend()).toBe(false);
+    expect(await app.acquire(name)).not.toBeNull();
+
+    // a free lock shows up with --all only
+    await app.forceRelease(name);
+    const free = await json<{ name: string }[]>("locks", "--limit", "1000");
+    expect(free.some((lock) => lock.name === name)).toBe(false);
+    const all = await json<{ name: string; held: boolean }[]>(
+      "locks",
+      "list",
+      "--all",
+      "--limit",
+      "1000",
+    );
+    expect(all.find((lock) => lock.name === name)?.held).toBe(false);
+
+    const again = await cli("locks", "release", name);
+    expect(again.code).toBe(1);
+    expect(again.err).toContain(`Nobody holds the lock ${name}`);
+    const missing = await cli("locks", "show", `${name}.never`);
+    expect(missing.code).toBe(1);
   });
 });
 
