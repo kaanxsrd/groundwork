@@ -3,13 +3,21 @@
 The package comes with a `groundwork` command. It generates the files you'd otherwise copy from these docs (jobs, schedules, routes, feature folders, tables), runs your project's own templates, checks the setup from the env to the tables, and lets you work the queue, the audit log and API keys from a terminal or a live dashboard.
 
 ```sh
-npx groundwork            # a menu of the common things to do
-npx groundwork make       # asks what to generate
-npx groundwork ui         # the live dashboard
-npx groundwork doctor     # checks the env, database, tables and jobs
+npx @vantedev/groundwork            # a menu of the common things to do
+npx @vantedev/groundwork make       # asks what to generate
+npx @vantedev/groundwork ui         # the live dashboard
+npx @vantedev/groundwork doctor     # checks the env, database, tables and jobs
 ```
 
-With Bun, `bunx groundwork` works too, and `bunx --bun groundwork` connects through Bun's built-in Postgres client. Under Node it uses the `postgres` or `pg` package your project already has. It needs no other dependencies.
+Give it a script to make it shorter. A script finds the command your project installed, so `npm run gw -- make job email.receipt`, `pnpm gw make job email.receipt` and `bun gw make job email.receipt` all run it:
+
+```json filename="package.json"
+{ "scripts": { "gw": "groundwork" } }
+```
+
+Spell out `@vantedev/groundwork` with `npx` and `bunx`: an unrelated npm package is called `groundwork`, and `npx groundwork` offers to install it wherever this one's command isn't linked, such as the root of a workspace whose packages each have their own dependencies.
+
+With Bun, `bunx @vantedev/groundwork` works too, and `bunx --bun @vantedev/groundwork` connects through Bun's built-in Postgres client. Under Node it uses the `postgres` or `pg` package your project already has. It needs no other dependencies.
 
 ## Setup
 
@@ -54,8 +62,11 @@ The CLI works without setup. It finds the project from the folder you're in (the
 | `tables` | The prefix and Postgres schema you gave `groundworkTables()`. |
 | `secret` | The environment variable with your app's secret. `keys` needs the same secret as the app: keys are stored as HMACs of it. |
 | `apiKeys.namespace` | The start of every key, as in `createGroundwork`. |
-| `format` | Formats generated files with your project's Biome or Prettier (`auto`), one of them, or `none`. |
+| `format` | Formats generated files with your project's Biome or Prettier (`auto`), one of them, or `none`. Biome also sorts their imports, as `biome ci` wants them. |
 | `templates` | The folder with your own templates. |
+| `builtins` | The built-in templates `make` offers: `true` (the default) for all of them, `false` for none, or a list such as `["table"]`. |
+
+`paths` can hold any other folder your templates need: `"paths": { "bot": "apps/bot" }` is `{{paths.bot}}` in a template.
 
 Every command takes `--cwd <dir>` (or `-C`) to run in another folder, `--config <file>`, `--json` for scripts, `--no-color`, and `--yes` (`-y`) to take the defaults instead of asking. Without a terminal (CI, a pipe) it never asks: it takes the defaults, or tells you which flag answers the question.
 
@@ -68,7 +79,7 @@ groundwork make route posts/[id] --set methods=GET,PATCH,DELETE
 groundwork make feature invoices --set job=true --dry-run --print
 ```
 
-`make` (also `g`, `generate` or `new`) takes a template and a name, asks for the rest, shows what it will write, and writes it. It never overwrites a file without `--force`, and nothing is written when any file would conflict. `--set key=value` answers a question in advance (`true`/`false` for yes-or-no questions, commas for several choices); `--dry-run` shows what would change, and `--print` adds the contents. Afterwards it formats the files with your Biome or Prettier and says what's left to do, such as declaring a new audit action.
+`make` (also `g`, `generate` or `new`) takes a template and a name, asks for the rest, shows what it will write, and writes it. It never overwrites a file without `--force`, and nothing is written when any file would conflict. `--set key=value` answers a question in advance (`true`/`false` for yes-or-no questions, commas for lists and several choices); `--dry-run` shows what would change, and `--print` adds the contents. Afterwards it formats the files with your Biome or Prettier and says what's left to do, such as declaring a new audit action.
 
 The built-in templates:
 
@@ -107,7 +118,8 @@ Anything you make more than twice can be a template: a Discord command, a tRPC r
   "prompts": [
     { "name": "group", "message": "Group", "type": "select", "choices": ["general", "moderation", "fun"] },
     { "name": "guildOnly", "message": "Only in servers?", "type": "confirm", "default": true },
-    { "name": "summary", "message": "Description", "type": "text", "default": "{{title}}" }
+    { "name": "summary", "message": "Description", "type": "text", "default": "{{title}}" },
+    { "name": "aliases", "message": "Aliases", "type": "list", "pattern": "^[a-z-]+$" }
   ],
   "inject": [
     {
@@ -120,9 +132,9 @@ Anything you make more than twice can be a template: a Discord command, a tRPC r
 }
 ```
 
-- **Prompts** are `text`, `confirm`, `select` or `multiselect`. A default can use the variables before it (`"{{kebab}}:write"`), `when` asks only when a variable (or `kind == "cron"`) is true, and `pattern` checks text against a regular expression.
+- **Prompts** are `text`, `confirm`, `select`, `multiselect` or `list`, which is text separated by commas (`aliases`, `params`, form fields) and gives a list to loop over. A default can use the variables before it (`"{{kebab}}:write"`), `when` asks only when a variable (or `kind == "cron"`) is true, and `pattern` checks text, or each item of a list, against a regular expression.
 - **`inject`** adds lines to a file that exists, after or before the first line containing some text (or matching `/a regex/`), or at the end. It's skipped when the lines are already there, so running a template twice is safe. `create: true` makes the file when it's missing.
-- **`files`** in `template.json` (`{ "path": "…", "from": "files/x.tpl", "when": "tests" }`) is for a file that's only written sometimes.
+- **`files`** in `template.json` lists files by hand, `{ "path": "{{paths.bot}}/src/{{kebab}}.ts", "from": "command.ts.tpl", "when": "tests" }`: for a path that comes from the config, or a file that's only written sometimes. Keep their sources outside `files/`, which is written whole.
 - **`next`** lines are shown after writing.
 
 A template of yours with the same name as a built-in one replaces it, and `groundwork templates eject job` copies a built-in template into your folder to change it there. `groundwork templates` lists what `make` can use in this project, and `groundwork templates show <name>` shows a template's questions and files.
@@ -132,7 +144,8 @@ A template of yours with the same name as a built-in one replaces it, and `groun
 | Syntax | Gives |
 | --- | --- |
 | `{{camel}}` | A variable. Dotted paths work: `{{paths.jobs}}`, `{{imports.groundwork}}`. |
-| `{{group \| pascal}}` | A filter: `kebab`, `camel`, `pascal`, `snake`, `constant`, `title`, `lower`, `upper`. |
+| `{{group \| pascal}}` | A filter: `kebab`, `camel`, `pascal`, `snake`, `constant`, `title`, `lower`, `upper`. Filters chain: `{{this \| title \| json}}`. |
+| `{{description \| json}}` | An answer as a quoted string literal, so quotes in it can't break the code. Biome or Prettier then gives it your quote style. |
 | `{{#if guildOnly}}…{{else}}…{{/if}}` | A condition, also `{{#unless …}}` and `{{#if kind == "cron"}}` (or `!=`). |
 | `{{#each methods}}{{this}}{{/each}}` | A loop, with `{{@index}}`, `{{@first}}` and `{{@last}}`. |
 

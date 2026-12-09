@@ -106,7 +106,8 @@ step(`every module against Postgres on Node ${process.versions.node}`, () =>
 );
 
 step("the groundwork command, as npm linked it", () => {
-  const version = run("npx --no-install groundwork --version", app).trim();
+  // by the package's name, as the docs say, and by the bin's
+  const version = run("npx --no-install @vantedev/groundwork --version", app).trim();
   if (version !== pkg.version) throw new Error(`groundwork --version printed ${version}`);
   // a generator, end to end, in the installed package
   run("npx --no-install groundwork make job smoke.ping --yes --no-format", app);

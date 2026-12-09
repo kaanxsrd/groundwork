@@ -95,7 +95,7 @@ Safe retries per the IETF draft. A repeated request gets the stored response; a 
     <td colspan="2" valign="top">
 
 **[A CLI and a live dashboard](docs/cli.md)**<br>
-`npx groundwork make` writes jobs, schedules, routes, feature folders and tables the way these docs do, or from templates of your own. `groundwork doctor` checks the setup from the env to every column, and `groundwork ui` shows jobs, schedules, the audit log and API keys live, where retrying a failed job or revoking a key takes one keypress.
+`npx @vantedev/groundwork make` writes jobs, schedules, routes, feature folders and tables the way these docs do, or from templates of your own. `groundwork doctor` checks the setup from the env to every column, and `groundwork ui` shows jobs, schedules, the audit log and API keys live, where retrying a failed job or revoking a key takes one keypress.
 
 </td>
   </tr>
@@ -202,7 +202,7 @@ export const GET = jobsRoute(gw, { secret: () => process.env.CRON_SECRET ?? "" }
 export const POST = GET;
 ```
 
-**5. Create a key** once, from a script, your admin UI or `npx groundwork keys create`, and call the route. A retry with the same `Idempotency-Key` gets the first response back:
+**5. Create a key** once, from a script, your admin UI or `npx @vantedev/groundwork keys create`, and call the route. A retry with the same `Idempotency-Key` gets the first response back:
 
 ```ts
 const { key } = await gw.apiKeys.create({ name: "My CLI", scopes: ["notes:write"] });
