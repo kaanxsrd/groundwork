@@ -1,6 +1,6 @@
 {
   "name": "@vantedev/groundwork",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "description": "Postgres-only, Drizzle-native building blocks for rate limiting, audit logs, scoped API keys, background jobs and idempotency keys.",
   "license": "MIT",
   "author": "Vante",
